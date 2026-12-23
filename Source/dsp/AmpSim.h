@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_dsp/juce_dsp.h>
 #include "Filters.h"
+#include "AmpOversampling.h"
 #include "Amp5150.h"
 #include "Preamp5150.h"
 #include "PrecisionDrive.h"
@@ -35,18 +36,16 @@ public:
         int boostModel = 0;  // 0 Precision Drive, 1 TS9
     };
 
-    void prepare (double sampleRate, int maxBlock)
+    // Quality is selected only at prepare, never in the audio callback.
+    // Re-prepare invalidates circuit history and may change host latency.
+    void prepare (double sampleRate, int maxBlock, AmpQuality quality = AmpQuality::Reference)
     {
-        // Oversampling around the whole non-linear amp (preamp + power amp), to at least kMinOsRate:
-        // 8x at 44.1 / 48 kHz, 4x at 88.2 / 96 kHz, 2x at 176.4 / 192 kHz. Aliasing (inharmonic energy for
-        // heavily clipped 1-5 kHz sines, tests/amp_path_test): 4x -50..-55 dB, 8x -61..-70 dB, ~1.7x the CPU.
-        int stages = 1;
-        while (sampleRate * (1 << stages) < kMinOsRate && stages < 3)
-            ++stages;
+        const int stages = ampOversamplingStages (sampleRate, quality);
+        oversamplingFactor = 1 << stages;
         oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
             1, (size_t) stages, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
         oversampler->initProcessing ((size_t) maxBlock);
-        osRate = sampleRate * (1 << stages);
+        osRate = sampleRate * oversamplingFactor;
 
         drive.prepare (osRate);
         ts9.prepare (osRate);
@@ -85,6 +84,8 @@ public:
     {
         knobCoef = ms <= 0.0 ? 1.0 : 1.0 - std::exp (-kControlInterval / (ms * 1e-3 * osRate));
     }
+
+    int getOversamplingFactor() const noexcept { return oversamplingFactor; }
 
     int getLatencySamples() const
     {
@@ -216,8 +217,8 @@ private:
     double modelMix = 0.0, modelTarget = 0.0, modelStep = 1e-4; // drive model crossfade, 0 = Precision Drive
     int controlPhase = 0, boostAttack = 3;
 
-    static constexpr double kMinOsRate = 352800.0; // 8 x 44.1 kHz
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
+    int oversamplingFactor = 0; // unprepared
     double osRate = 176400.0;
 
     PrecisionDrive drive;

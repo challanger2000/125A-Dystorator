@@ -44,10 +44,10 @@ vamp::AmpSim::Settings settings()
 }
 
 // the plugin's amp path: AmpSim at 48 kHz, 64-sample blocks (input digital = volts)
-Signal pluginPath (const Gen& g, double secs)
+Signal pluginPath (const Gen& g, double secs, vamp::AmpQuality quality = vamp::AmpQuality::Reference)
 {
     vamp::AmpSim amp;
-    amp.prepare (fs, 64);
+    amp.prepare (fs, 64, quality);
     const auto s = settings();
     std::vector<float> buf (64);
     for (int i = 0; i < 48000 / 64; ++i) { std::fill (buf.begin(), buf.end(), 0.0f); amp.process (buf.data(), 64, s); } // settle
@@ -529,13 +529,13 @@ int main (int argc, char** argv)
 
     // 1. aliasing
     std::printf ("\n== 1. aliasing: inharmonic energy re total, 20 Hz..20 kHz (lower is cleaner) ==\n");
-    std::printf ("%-18s %10s %10s %10s %10s %10s\n", "sine", "plugin", "4x+FIR", "8x+FIR", "16x+FIR", "NAM");
+    std::printf ("%-18s %10s %10s %10s %10s %10s %10s\n", "sine", "JUCE ref", "JUCE eco", "4x+FIR", "8x+FIR", "16x+FIR", "NAM");
     for (double f0 : { 997.0, 2003.0, 3001.0, 4999.0 })
         for (double a : { 0.05, 0.3 })
         {
             const Gen g = [f0, a] (double t) { return a * std::sin (2 * kPi * f0 * t); };
-            const double p = inharmonicDb (pluginPath (g, 2.0), f0), i4 = inharmonicDb (idealPath (g, 2.0, 4), f0), i8 = inharmonicDb (idealPath (g, 2.0, 8), f0), id = inharmonicDb (idealPath (g, 2.0), f0);
-            std::printf ("%5.0f Hz %5.2f V  %+9.1f  %+9.1f  %+9.1f  %+9.1f", f0, a, p, i4, i8, id);
+            const double p = inharmonicDb (pluginPath (g, 2.0), f0), eco = inharmonicDb (pluginPath (g, 2.0, vamp::AmpQuality::Economy), f0), i4 = inharmonicDb (idealPath (g, 2.0, 4), f0), i8 = inharmonicDb (idealPath (g, 2.0, 8), f0), id = inharmonicDb (idealPath (g, 2.0), f0);
+            std::printf ("%5.0f Hz %5.2f V  %+9.1f  %+9.1f  %+9.1f  %+9.1f  %+9.1f", f0, a, p, eco, i4, i8, id);
             if (haveNam) std::printf ("  %+9.1f", inharmonicDb (namPath (nam, g, 2.0), f0));
             std::printf ("\n");
         }
@@ -563,10 +563,12 @@ int main (int argc, char** argv)
     // CPU of the whole plugin amp path (oversampling filters included), 10 s of chugs, 64-sample blocks; knobs still,
     // then Gain and Presence moving all the time (0.5 Hz LFO): each smoothing step rebuilds the lead preamp's and
     // the power amp's circuit matrices
+    for (const auto quality : { vamp::AmpQuality::Reference, vamp::AmpQuality::Economy })
     for (const bool moving : { false, true })
     {
         vamp::AmpSim amp;
-        amp.prepare (fs, 64);
+        amp.prepare (fs, 64, quality);
+        if (amp.getOversamplingFactor() != (quality == vamp::AmpQuality::Reference ? 8 : 4)) return 1;
         auto s = settings();
         const auto x = sample (chug, fs, 10.0);
         std::vector<float> buf (64);
@@ -585,8 +587,8 @@ int main (int argc, char** argv)
             const double us = std::chrono::duration<double, std::micro> (std::chrono::high_resolution_clock::now() - t0).count();
             total += us; worst = std::max (worst, us);
         }
-        std::printf ("\n== CPU of the plugin amp path (RED, gain 5, master 3%s): avg %.1f%% of one core, worst 64-sample block %.0f%% ==\n",
-                     moving ? ", Gain + Presence moving" : "", 100.0 * total / 10e6, 100.0 * worst / (64.0 / fs * 1e6));
+        std::printf ("\n== CPU of the plugin amp path (%dx, RED, gain 5, master 3%s): avg %.1f%% of one core, worst 64-sample block %.0f%% ==\n",
+                     amp.getOversamplingFactor(), moving ? ", Gain + Presence moving" : "", 100.0 * total / 10e6, 100.0 * worst / (64.0 / fs * 1e6));
     }
 
     if (! haveNam) return 0;

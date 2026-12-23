@@ -2,11 +2,11 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Precision-first DSP development (0.0.2, not a VST3 yet)
+## Precision-first DSP development (0.0.3, not a VST3 yet)
 
-Retained: Clean/Blue/Red preamp, power amp and supply, gain and tone controls, Precision Drive and TS9, single-band input gate, built-in cabinet filter and cabinet IR loudness-matching utilities. The original JUCE amp wrapper remains an 8x reference at 44.1 kHz; its oversampling, circuit equations, component values and Newton convergence criteria remain unchanged. The solver arithmetic is reorganized without changing operation order, and two fixed-exponent powers use a high-precision table. See [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md).
+Retained: Clean/Blue/Red preamp, power amp and supply, gain and tone controls, Precision Drive and TS9, single-band input gate, built-in cabinet filter and cabinet IR loudness-matching utilities. The original JUCE amp wrapper remains an 8x reference at 44.1 kHz by default; its circuit equations, component values, Newton convergence criteria and oversampling filter remain unchanged. An optional 4x-capped Economy setting is available at prepare time; the higher-aliasing 2x mode is not offered at 44.1 kHz. See [oversampling measurements](docs/OVERSAMPLING-20261223.md). The solver arithmetic is reorganized without changing operation order, and two fixed-exponent powers use a high-precision table. See [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md).
 
-Removed from the working tree: loop multiband gate, transpose, 1176, 10-band EQ, phaser, delay, reverb, old plugin shell and GUI. Full original reference is preserved in the saved source archive; previous Dystorator history is on the archive branch. The IR loader, final plugin host/state/presets, stereo processing, GUI and selectable quality modes are planned, not implemented in this new branch.
+Removed from the working tree: loop multiband gate, transpose, 1176, 10-band EQ, phaser, delay, reverb, old plugin shell and GUI. Full original reference is preserved in the saved source archive; previous Dystorator history is on the archive branch. The IR loader, final plugin host/state/presets, stereo processing, GUI and host-side quality selection are planned, not implemented in this new branch.
 
 Native smoke checks (CMake 3.22+, C++17):
 ```sh
