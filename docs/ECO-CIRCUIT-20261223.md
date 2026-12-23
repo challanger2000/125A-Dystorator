@@ -9,3 +9,42 @@
 - Two alternating repetitions over six actual/DI cases: 2x 20.2% and 4x 22.4% less core CPU time for the math/solver candidate. In a separate synthetic test with the integrated source: 25.8% (2x), 21.4% (4x), 14.9% (8x), all gates passed. Native fault recovery passed in both modes, including extreme finite inputs. Timing depends on CPU, compiler, buffer, signal and control settings. No promised DAW CPU reading.
 - Prior exploratory power-amp rate splitting caused larger differences and was rejected. Supply-rate decimation was not selected, because additional timing benefits were inconsistent.
 - Windows host, GUI, live transitions, offline recall and deadline measurements must pass CI before a new package. Actual Studio Pro realtime load still needs verification on the user's system.
+
+
+## v0.1.6 — power circuit reduction (development)
+
+The preamp (all channels, gain network, tone stack, tube types) stays at the
+selected oversampling rate. Eco retains the v0.1.5 approximate tube math and
+adds an adaptive local affine model of the coupled power amp: at a converged
+operating point the device derivatives and linear DK matrix define a cached
+state-space response. Small variations in the input/source-history and screen
+voltages use one matrix-vector product rather than repeated nonlinear device
+evaluation and Newton elimination. Screen currents use local slopes. On leaving
+the voltage neighbourhood, touching a grid conduction knee, changing the
+circuit matrix or tubes, or on fault recovery, the original Eco nonlinear
+solver is used. Physical reactive states and sag remain stateful. This is
+not a snapshot or a static waveshaper.
+
+With Eco and actual oversampling factor >=4, the power amp alone runs at
+half the preamp rate, with 17-tap halfbands and averaged preamp load current
+on the shared supply. At 2x both circuits retain 2x. The extra fixed latency
+is included in the host compensation budget across modes. Emulation is not
+multirate and never enters the affine cache path. No new parameters or
+preset schema changes.
+
+Native six-case 44.1 kHz comparison (synthetic input and two DI excerpts;
+two alternating repetitions), relative to v0.1.5 Eco: approximately 9%, 23%,
+25% less CPU time at 2x, 4x, 8x. Relative to v0.1.5 Emulation: approximately
+24%, 36%, 45%. These are sample-work benchmarks, not DAW CPU readings.
+Worst audio-band RMS waveform residual at 4x: -29.5 dBr before cabinet,
+-49.3 dBr after the built-in cabinet model. At 8x: -42.6 dBr before cabinet,
+-56.1 dBr after cabinet. At 2x the extra affine approximation makes a much
+smaller difference. Delay aligned before measuring. Eco is intentionally
+not a sample-identical profile, especially cabinet bypass/external IR.
+Use Emulation + Reference for maximum fidelity or final export.
+
+The Windows workflow tests Emulation bit parity, audio-band/cabinet Eco
+deviation, deterministic repeatability and host/stereo/latency integration.
+A DAW session with multiple instances on the user's actual system remains
+necessary to characterize deadline headroom. No guarantee of 8x stereo
+real-time operation.

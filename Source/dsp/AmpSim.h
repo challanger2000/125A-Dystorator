@@ -58,10 +58,12 @@ public:
         preamp.setTubeSet (tubes);
         power.setTubeSet (tubes);
         preamp.prepare (osRate);
-        power.prepare (osRate);
+        reducedRate = eco && oversamplingFactor >= 4;
+        bridge = {};
+        power.prepare (reducedRate ? osRate * .5 : osRate);
         // settle preamp and power amp together on the shared supply, so the rails start at the loaded DC point
         // (as PowerAmp5150::prepare: rails held, load currents averaged once each update's transient has died out)
-        auto settle = [this] (double seconds) { for (int i = 0; i < (int) (osRate * seconds); ++i) processAmp5150 (preamp, power, 0.0, 1.0); };
+        auto settle = [this] (double seconds) { for (int i = 0; i < (int) (osRate * seconds); ++i) processCircuit (0.0); };
         power.beginSupplySettle();
         for (int pass = 0; pass < 3; ++pass)
         {
@@ -91,7 +93,7 @@ public:
 
     int getLatencySamples() const
     {
-        return oversampler ? juce::roundToInt (oversampler->getLatencyInSamples()) : 0;
+        return oversampler ? juce::roundToInt (oversampler->getLatencyInSamples()) + (reducedRate ? EcoRateBridge::latency(oversamplingFactor) : 0) : 0;
     }
 
     void process (float* data, int numSamples, const Settings& s)
@@ -158,7 +160,7 @@ public:
                 v = (1.0 - w) * drive.process (v) + w * ts9.process (v);
             }
 
-            v = processAmp5150 (preamp, power, v, 1.0); // volts across the speaker (preamp on the power amp's rails; channel trim in the preamp)
+            v = processCircuit (v); // volts across the speaker (preamp on the power amp's rails; channel trim in the preamp)
             x[i] = dcBlock.process ((float) (v * volume.getNextValue()));
         }
 
@@ -166,6 +168,9 @@ public:
     }
 
 private:
+    double processCircuit(double v) { return reducedRate ? bridge.run(preamp,power,v) : processAmp5150(preamp,power,v,1.0); }
+    EcoRateBridge bridge;
+    bool reducedRate=false;
     // Knob smoothing. The knobs reach process() once per host block; applied as one jump, every block boundary
     // is a step in the circuit (zipper noise / clicks while a knob moves, coarser with larger buffers). Each knob
     // follows its target with a one-pole (kKnobSmoothMs) instead, and the circuit is updated every

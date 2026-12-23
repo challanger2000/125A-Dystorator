@@ -354,7 +354,7 @@ void Processor::prepareToPlay(double fs,int maxBlock)
         juce::dsp::Oversampling<float> os(1,static_cast<size_t>(stages),
             juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR,true,false);
         os.initProcessing(static_cast<size_t>(blockLimit));
-        hostLatency=std::max(hostLatency,juce::roundToInt(os.getLatencyInSamples()));
+        hostLatency=std::max(hostLatency,juce::roundToInt(os.getLatencyInSamples())+vamp::EcoRateBridge::latency(1<<stages));
     }
     auto cfg=makeConfiguration(fs,blockLimit,inputChannels,hostLatency,stereo.load(),eco.load(),qualityCap.load(),
                                desiredIR,requestEpoch.load(),irRevision.load());

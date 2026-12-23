@@ -41,15 +41,18 @@ int main(int argc, char** argv)
     PowerAmp5150 pa;
 #endif
     const bool eco = std::getenv("DYSTORATOR_ECO_MODEL") != nullptr;
+    const bool hybrid=eco && factor>=4;
+    EcoRateBridge bridge;
+    auto proc=[&](double v){return hybrid?bridge.run(pre,pa,v):processAmp5150(pre,pa,v,1.0);};
     pre.setEcoMode(eco);pa.setEcoMode(eco);
     const int channel = scenario % 3;
     pre.setChannelTrims(54.0,1.0,1.0);
     pre.prepare(fs); pre.setModeNow(channel);
     pre.setControls(0.69,0.5,0.5,0.6,0.46);
-    pa.prepare(fs); pa.setControls(0.5,0.5);
+    pa.prepare(hybrid?fs*.5:fs); pa.setControls(0.5,0.5);
     // Follow the shared-rail settling sequence from the original wrapper.
     pa.beginSupplySettle();
-    auto settle=[&](double seconds){for(int i=0;i<int(fs*seconds);++i) processAmp5150(pre,pa,0.0,1.0);};
+    auto settle=[&](double seconds){for(int i=0;i<int(fs*seconds);++i) proc(0.0);};
     for(int pass=0;pass<3;++pass){settle(0.1);pa.resetSupplyAverage();settle(0.1);pa.applySupplyDC();}
     settle(0.15);pa.endSupplySettle();
     PrecisionDrive pd; TubeScreamer9 ts;
@@ -69,7 +72,7 @@ int main(int argc, char** argv)
         double v=x[i]*(scenario>=3?1.5:1.0);
         if(scenario==3 || scenario==5)v=pd.process(v);
         else if(scenario==4)v=ts.process(v);
-        y[i]=processAmp5150(pre,pa,v,1.0)/100.0;
+        y[i]=proc(v)/100.0;
         if(!std::isfinite(y[i])) return 4;
     }
     const double cpuSeconds=double(std::clock()-cpuStart)/CLOCKS_PER_SEC;

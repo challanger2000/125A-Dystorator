@@ -85,7 +85,11 @@ int main(int argc,char** argv)
         juce::dsp::Gain<float> refInput, refOutput;
         refInput.prepare({fs,block,1});refOutput.prepare({fs,block,1});
         refInput.setRampDurationSeconds(.05);refOutput.setRampDurationSeconds(.05);
-        check(p.activeFactor()==8&&p.activeAmpCount()==1&&p.getLatencySamples()==original.getLatencySamples(),"8x reference and reported amp latency");
+        const int compensation=p.getLatencySamples()-original.getLatencySamples();
+        check(p.activeFactor()==8&&p.activeAmpCount()==1&&compensation>=vamp::EcoRateBridge::latency(8)&&compensation<=8,"8x reference and fixed Eco-compatible latency");
+        std::vector<float> delay(static_cast<size_t>(compensation),0.f);
+        size_t delayPos=0;
+        auto align=[&](juce::AudioBuffer<float>& r){if(delay.empty())return;for(int i=0;i<r.getNumSamples();++i){float x=r.getSample(0,i);r.setSample(0,i,delay[delayPos]);delay[delayPos]=x;if(++delayPos==delay.size())delayPos=0;}};
         juce::AudioBuffer<float> b(1,block), ref(1,block);
         double square=0, signal=0, time=0;
         for(int off=0;off<8192;off+=block)
@@ -97,7 +101,7 @@ int main(int argc,char** argv)
             refInput.process(context);
             original.process(ref.getWritePointer(0),block,s);
             for(int i=0;i<block;++i){float x=ref.getSample(0,i);for(auto& f:cab)x=f.process(x);ref.setSample(0,i,x);}
-            refOutput.process(context);
+            refOutput.process(context);align(ref);
             const auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
             time+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
             for(int i=0;i<block;++i){double a=b.getSample(0,i),r=ref.getSample(0,i);square+=(a-r)*(a-r);signal+=r*r;}
@@ -113,7 +117,7 @@ int main(int argc,char** argv)
             auto context=juce::dsp::ProcessContextReplacing<float>(audioBlock);
             refInput.process(context);original.process(r.getWritePointer(0),block,s);
             for(int i=0;i<block;++i){float x=r.getSample(0,i);for(auto& f:cab)x=f.process(x);r.setSample(0,i,x);}
-            refOutput.process(context);
+            refOutput.process(context);align(r);
         };
         double idleTime=0.; int idleBlocks=0; bool idleQuiet=true;
         for(int off=0;off<4*fs;off+=block)
@@ -296,14 +300,25 @@ int main(int argc,char** argv)
     }
     {
         Processor p,q;
-        p.requestOversampling(2);p.requestEco(true);p.requestStereo(true);
+        p.requestOversampling(4);p.requestEco(true);p.requestStereo(true);
         check(p.setBusesLayout(layout(true,true)),"Eco stereo bus accepted");
         p.prepareToPlay(fs,block);
-        check(p.ecoIsActive()&&p.activeAmpCount()==2&&p.activeFactor()==2,"Eco stereo starts in requested configuration");
+        check(p.ecoIsActive()&&p.activeAmpCount()==2&&p.activeFactor()==4,"Eco stereo starts in requested configuration");
         juce::AudioBuffer<float> b(2,block);
-        input(b,0,true);p.processBlock(b,midi);check(finite(b),"Eco stereo finite");
+        Processor l,r;
+        for(auto* mono:{&l,&r}) { mono->requestOversampling(4);mono->requestEco(true);mono->prepareToPlay(fs,block); }
+        juce::AudioBuffer<float> lb(1,block),rb(1,block);bool lanes=true;double diff=0.;
+        for(int i=0;i<32;++i){
+            input(b,i*block,true);lb.copyFrom(0,0,b,0,0,block);rb.copyFrom(0,0,b,1,0,block);
+            p.processBlock(b,midi);l.processBlock(lb,midi);r.processBlock(rb,midi);
+            for(int j=0;j<block;++j) {
+                lanes &= b.getSample(0,j)==lb.getSample(0,j)&&b.getSample(1,j)==rb.getSample(0,j);
+                diff+=std::abs(b.getSample(0,j)-b.getSample(1,j));
+            }
+        }
+        check(finite(b)&&lanes&&diff>1e-5,"4x Eco multirate stereo matches independent mono instances");
         juce::MemoryBlock saved;p.getStateInformation(saved);q.setStateInformation(saved.getData(),int(saved.getSize()));
-        check(q.requestedEco()&&q.requestedStereo()&&q.requestedOversampling()==2,"Eco state recall");
+        check(q.requestedEco()&&q.requestedStereo()&&q.requestedOversampling()==4,"Eco state recall");
         p.requestEco(false);
         check(p.ecoPending(),"Emulation request pending");
         p.setNonRealtime(true);input(b,block,true);p.processBlock(b,midi);

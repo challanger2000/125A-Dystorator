@@ -1,4 +1,5 @@
 #pragma once
+#include "AffineEco.h"
 #include <algorithm>
 #include <cmath>
 #include "DKCircuit.h"
@@ -282,6 +283,7 @@ public:
 
     void prepare (double sampleRate)
     {
+        affineCache.clear();
         FastPositivePower<0>::prepare(); FastPositivePower<1>::prepare();
         fs = sampleRate;
         T = 1.0 / fs;
@@ -356,6 +358,7 @@ public:
     // fixed bias stays where the factory set it for nominal tubes, so a hotter pair just draws more).
     void setTubeSet (const TubeSet& s)
     {
+        affineCache.clear();
         for (int t = 0; t < 3; ++t) devTriode[t].setVariation (s.paI[t], s.paMu[t]);
         for (int t = 0; t < 2; ++t) side6L6[t].currentScale = s.sideI[t];
     }
@@ -400,10 +403,15 @@ public:
         u[srcBias1] = u[srcBias2] = vBias;
         u[srcB] = supply.plate;
 
+        const bool reduced=ecoMode && !tube.exact && testFaults==0 && testCorrupt==0;
+        if(dk.isDirty() || !reduced) affineCache.clear();
         const auto& p0 = dk.computeP0 (u);
         // each side's screen: the supply node minus its own 100 ohm resistor's drop (last sample's screen current; a few
         // volts at most), constant during the Newton solve
-        for (int t = 0; t < 2; ++t) screenNow[t] = KorenPentode::screenTerms (supply.screen - kRscreenTube * ig2Tube[t],ecoMode && !tube.exact);
+        const double vg2[2]={supply.screen-kRscreenTube*ig2Tube[0],supply.screen-kRscreenTube*ig2Tube[1]};
+        const bool lazy=reduced;
+        auto updateScreen=[&]{for(int t=0;t<2;++t)screenNow[t]=KorenPentode::screenTerms(vg2[t],ecoMode && !tube.exact);};
+        if(!lazy)updateScreen();
         const auto& K = dk.getK();
 
         // predictor: linear extrapolation of the last two solutions, switched off while it does
@@ -474,7 +482,17 @@ public:
         };
 
         // fast path from the predictor, fallback from the previous solution
-        bool converged = newton (6);
+        bool fast=false;
+        const double scr[2]={vg2[0],vg2[1]};
+        if(reduced && affineCache.valid)
+        {
+            // run changes the predicted state only after all guards pass.
+            fast=affineCache.run(p0,scr,p,i);
+            if(fast) iterations=1;
+            else {affineCache.valid=false;affineCache.delay=4;}
+        }
+        if(lazy && !fast)updateScreen();
+        bool converged = fast || newton (6);
         if (! converged)
         {
             std::copy (std::begin (pPrev), std::end (pPrev), std::begin (p));
@@ -513,10 +531,13 @@ public:
         if (bad (converged))
         {
             ++statRetries;
+            if(lazy && fast) updateScreen();
+            fast=false;affineCache.clear();
             u[srcIn] = lastIn;
             dk.computeP0 (u); // updates p0 in place
             std::copy (std::begin (pPrev), std::end (pPrev), std::begin (p));
             const bool retried = newton (40);
+            converged=false;
             if (! retried)
                 evalDevices (i, d);
             if (bad (retried))
@@ -530,11 +551,43 @@ public:
         }
         heldRun = 0;
         lastIn = u[srcIn];
+        if(reduced && !fast && converged)
+        {
+            if(affineCache.delay>0)--affineCache.delay;
+            else{
+                bool likely=true;
+                for(int j=0;j<kPorts;++j)if(std::abs(p[j]-pPrev[j])>(j%2?0.25:8.0))likely=false;
+                for(int j=0;j<kPorts;j+=2) if(p[j]<=10.0 || (p[j+1]>.05 && p[j+1]<.45)) likely=false;
+                if(likely)
+                {
+                    double exactI[kPorts],exactD[kPorts][2];evalDevices(exactI,exactD);
+                    affineCache.build(K.data(),p,exactI,exactD,scr);
+                    if(lazy && affineCache.valid)
+                    {
+                        for(int t=0;t<2;++t)
+                        {
+                            int j=4+2*t;const auto& dev=side6L6[t];
+                            const double P=p[j],G=p[j+1],S=scr[t];
+                            double value=dev.screen(P,G,S);scBase[t]=value;
+                            scDP[t]=(dev.screen(P+.1,G,S)-dev.screen(P-.1,G,S))/.2;
+                            scDG[t]=(dev.screen(P,G+.01,S)-dev.screen(P,G-.01,S))/.02;
+                            scDS[t]=(dev.screen(P,G,S+.1)-dev.screen(P,G,S-.1))/.2;
+                        }
+                    }
+                }
+                else affineCache.delay=4;
+            }
+        }
         dk.finish (i);
 
         // ---- power supply: the whole chain sags with this sample's currents (Supply5150) ----
         const double iPlates = i[4] + i[6];
-        for (int t = 0; t < 2; ++t) ig2Tube[t] = side6L6[t].screen (p[4 + 2 * t], p[5 + 2 * t], screenNow[t].vg2k);
+        for (int t = 0; t < 2; ++t)
+        {
+            int j=4+t*2;
+            if(lazy && fast) ig2Tube[t]=std::max(0.,scBase[t]+scDP[t]*(p[j]-affineCache.centerP[j])+scDG[t]*(p[j+1]-affineCache.centerP[j+1])+scDS[t]*(scr[t]-affineCache.screen[t]));
+            else ig2Tube[t]=side6L6[t].screen(p[j],p[j+1],screenNow[t].vg2k);
+        }
         const double iScreens = 2.0 * (ig2Tube[0] + ig2Tube[1]);
         const double iPI = i[0] + i[2];            // V4B + V4A plates (R46, R58 from V3+)
         const double iV2 = preI2 + i[8] + cathodeFollowerCurrent(); // + V3A plate
@@ -558,7 +611,7 @@ public:
 
     void setEcoMode(bool on)
     {
-        ecoMode=on;
+        ecoMode=on;affineCache.clear();
         triode.eco=tube.eco=on;
         for(auto& t:devTriode)t.eco=on;
         for(auto& t:side6L6)t.eco=on;
@@ -569,6 +622,7 @@ public:
     // the original (untabulated) tube formulas
     void setReferencePrecision (bool on)
     {
+        affineCache.clear();
         resTol = on ? 1e-7 : 1e-4;
         acceptSmallStep = ! on;
         triode.exact = tube.exact = on;
@@ -671,6 +725,7 @@ private:
 
     void restoreIdle()
     {
+        affineCache.clear();
         dk.restoreState();
         std::copy (std::begin (pIdle), std::end (pIdle), std::begin (p));
         std::copy (std::begin (pIdle), std::end (pIdle), std::begin (pPrev));
@@ -690,6 +745,8 @@ private:
     double resTol = 1e-4;          // port-equation residual (V, grids weighted 10x)
     bool acceptSmallStep = true, ecoMode=false;
 
+    AffineEco<kPorts> affineCache;
+    double scBase[2]{},scDP[2]{},scDG[2]{},scDS[2]{};
     DKCircuit dk;
     KorenTriode triode;          // nominal: V3B (cathode follower, DC only)
     KorenPentode tube;           // nominal: sets the fixed bias (findBias)
