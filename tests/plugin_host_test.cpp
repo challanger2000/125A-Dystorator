@@ -194,7 +194,9 @@ int main(int argc,char** argv)
             if(off>3*fs){idleTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++idleBlocks;}
         }
         std::printf("4x stereo bus idle CPU %.5f%% one logical core\n",100*idleTime/(idleBlocks*block/fs));
-        check(p.isAmpIdle()&&b.getMagnitude(0,block)<1e-5f&&b.getMagnitude(1,block)<1e-5f,"4x stereo bus sleeps after silent tail");
+        const float leftPeak=b.getMagnitude(0,0,block),rightPeak=b.getMagnitude(1,0,block);
+        std::printf("4x idle state %d, output peaks %.9g %.9g FS\n",int(p.isAmpIdle()),leftPeak,rightPeak);
+        check(p.isAmpIdle()&&leftPeak<1e-5f&&rightPeak<1e-5f,"4x stereo bus sleeps after silent tail");
         check(idleTime/(idleBlocks*block)<(stereoTime/(128*block))*.25,"4x idle markedly faster than active");
         input(b,0,true);p.processBlock(b,midi);
         check(!p.isAmpIdle()&&finite(b),"nonzero input wakes immediately");
