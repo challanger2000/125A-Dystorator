@@ -33,7 +33,12 @@ int main(int argc, char** argv)
         if(t>0.5) f=164.8;
         x[j]=env*(0.2*std::sin(2*kPi*f*t)+0.1*std::sin(2*kPi*1.5*f*t)+0.06*std::sin(2*kPi*3.*f*t));
     }
-    Preamp5150 pre; PowerAmp5150 pa;
+    Preamp5150 pre;
+#ifdef DYSTORATOR_PRODUCTION_POWER
+    PowerAmp5150 pa(false);
+#else
+    PowerAmp5150 pa;
+#endif
     const int channel = scenario % 3;
     pre.setChannelTrims(54.0,1.0,1.0);
     pre.prepare(fs); pre.setModeNow(channel);

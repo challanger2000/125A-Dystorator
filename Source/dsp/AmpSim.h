@@ -224,7 +224,7 @@ private:
     PrecisionDrive drive;
     TubeScreamer9 ts9;
     Preamp5150 preamp;
-    PowerAmp5150 power;
+    PowerAmp5150 power{false};
     OnePoleHP dcBlock;
     juce::SmoothedValue<double, juce::ValueSmoothingTypes::Multiplicative> volume { kSpeakerToDigital };
 };

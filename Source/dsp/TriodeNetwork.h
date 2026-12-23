@@ -114,7 +114,7 @@ public:
 
             double rhs[M], maxF = 0.0; // -F
             double Ki[M];
-            portMatrixTimesCurrent<M> (K.data(), i, Ki);
+            portMatrixTimesCurrentT<M> (dk.getKt().data(), i, Ki, dk.isKFinite());
             for (int r = 0; r < M; ++r)
             {
                 const double F = p[r] - p0[(size_t) r] - Ki[r];
@@ -138,7 +138,7 @@ public:
             // (I - K D) dp = -F over the conducting ports only (plate current depends on both ports, grid current
             // on the grid's: PortSolve.h)
             double dp[M];
-            if (! solvePortStep<M> (K.data(), d, rhs, dp)) return converged;
+            if (! solvePortStep<M> (K.data(), d, rhs, dp, dk.getKt().data())) return converged;
 
             double maxStep = 0.0;
             for (int k = 0; k < M; ++k)

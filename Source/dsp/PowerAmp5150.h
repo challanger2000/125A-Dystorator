@@ -171,7 +171,9 @@ public:
     static constexpr double k6L6Cin = 10e-12, k6L6Cgp = 0.6e-12; // 6L6GC input and grid-to-plate capacitance
     static constexpr double kRscreenTube = 100.0;  // R203 / R205 / R207 / R209: each 6L6's own screen resistor
 
-    PowerAmp5150()
+    // Extra output taps are diagnostic only. The VST3 needs only nS; all
+    // nonlinear ports, feedback and reactive states remain present.
+    explicit PowerAmp5150(bool diagnostics=true)
     {
         auto n = [this] { return dk.addNode(); };
         using D = DKCircuit;
@@ -257,11 +259,14 @@ public:
         }
 
         dk.markOutput (nS);  // speaker
-        dk.markOutput (nK);  // diagnostics
-        dk.markOutput (nO1);
-        dk.markOutput (nPA);
-        dk.markOutput (nPB);
-        dk.markOutput (nP3);
+        if(diagnostics)
+        {
+            dk.markOutput (nK);
+            dk.markOutput (nO1);
+            dk.markOutput (nPA);
+            dk.markOutput (nPB);
+            dk.markOutput (nP3);
+        }
 
         // nonlinear ports: (plate, grid) per device, plate current depends on both, grid current on the grid only
         dk.addPort (nPB, nK); dk.addPort (nGB, nK);   // V4B
@@ -417,7 +422,7 @@ public:
 
             double rhs[kPorts], maxF = 0.0; // -F
             double Ki[kPorts];
-            portMatrixTimesCurrent<kPorts> (K.data(), i, Ki);
+            portMatrixTimesCurrentT<kPorts> (dk.getKt().data(), i, Ki, dk.isKFinite());
             for (int r = 0; r < kPorts; ++r)
             {
                 const double F = p[r] - p0[(size_t) r] - Ki[r];
@@ -432,7 +437,7 @@ public:
             // (I - K D) dp = -F over the conducting ports only: port 2t = plate (current depends on 2t, 2t+1),
             // port 2t+1 = grid (depends on itself only); PortSolve.h
             double dp[kPorts];
-            if (! solvePortStep<kPorts> (K.data(), d, rhs, dp)) return converged;
+            if (! solvePortStep<kPorts> (K.data(), d, rhs, dp, dk.getKt().data())) return converged;
 
             // Step limit, the same for plates and grids. Grid current and the flyback diodes are softplus
             // knees (linear beyond the knee), so an overshoot corrects itself on the next step. A tighter

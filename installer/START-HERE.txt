@@ -1,6 +1,9 @@
-125A Dystorator v0.1.1 — WINDOWS X64 DEVELOPMENT TEST
+125A Dystorator v0.1.2 — WINDOWS X64 DEVELOPMENT TEST
 ====================================================
-NOT a release. Replace the complete earlier v0.1.0 bundle; the 5150 VST3 ID is unchanged.
+NOT a release. Replace the complete earlier v0.1.x bundle; the 5150 VST3 ID is unchanged.
+
+The circuit kernels were optimized without changing the model or oversampling.
+See CPU-COMPARE.txt for the same-runner reference comparison.
 
 1. Copy the complete "125A Dystorator.vst3" folder into
    C:\Program Files\Common Files\VST3

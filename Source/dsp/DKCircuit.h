@@ -145,6 +145,7 @@ public:
         bufAinvNi.assign ((size_t) N * m, 0.0);
         bufV.assign ((size_t) N * nz, 0.0);
         K.assign ((size_t) m * m, 0.0);
+        Kt.assign ((size_t) m * m, 0.0); // column-major port matrix
         P.assign ((size_t) m * nz, 0.0); // over all of z, zero in the port-current columns
         M.assign ((size_t) numS * nz, 0.0);
         O.assign (outputs.size() * (size_t) nz, 0.0);
@@ -153,6 +154,10 @@ public:
         Pt.assign ((size_t) nz * ldP, 0.0);
         Mt.assign ((size_t) nz * ldM, 0.0);
         Ot.assign ((size_t) nz * ldO, 0.0);
+        // Shared state/output traversal: the individual row sums retain
+        // their original column order and precision.
+        ldF=(numS+(int)outputs.size()+3)&~3;
+        Ft.assign((size_t)nz*ldF,0.0);
         dirty = true;
         reset();
     }
@@ -203,16 +208,20 @@ public:
 
     // K (m x m, row-major): sensitivity of the port voltages to the port currents
     const std::vector<double>& getK() const { return K; }
+    const std::vector<double>& getKt() const { return Kt; }
+    bool isKFinite() const { return finiteK; }
 
     // Given the converged port currents, compute the output nodes and advance the states
     // (uses the u passed to the preceding computeP0)
     void finish (const double* iPorts)
     {
-        evalOutputs (iPorts);
-        const int cols = noiseOn ? nz : nzMain;
-        double buf[kMaxStates];
-        matVecT (Mt.data(), ldM, numS, cols, z.data(), buf);
-        std::copy (buf, buf + numS, z.begin());
+        std::copy(iPorts,iPorts+m,z.begin()+numS+numSrc);
+        const int cols=noiseOn?nz:nzMain;
+        const int numO=(int)outputs.size();
+        double buf[2*kMaxStates];
+        matVecT(Ft.data(),ldF,numS+numO,cols,z.data(),buf);
+        for(int o=0;o<numO;++o) x[(size_t)outputs[(size_t)o]]=buf[numS+o];
+        std::copy(buf,buf+numS,z.begin());
     }
 
     // The output nodes for these port currents without advancing the states: a trial solution (finish() commits)
@@ -524,9 +533,16 @@ private:
             for (int j = 0; j < nz; ++j)
                 O[o * (size_t) nz + j] = nodeRow (outputs[o], j);
 
+        transpose (K, m, m, Kt, m);
+        finiteK=std::all_of(K.begin(),K.end(),[](double k){return std::isfinite(k);});
         transpose (P, m, nz, Pt, ldP);
         transpose (M, numS, nz, Mt, ldM);
         transpose (O, (int) outputs.size(), nz, Ot, ldO);
+        for(int j=0;j<nz;++j)
+        {
+            for(int r=0;r<numS;++r) Ft[(size_t)j*ldF+r]=Mt[(size_t)j*ldM+r];
+            for(int r=0;r<(int)outputs.size();++r) Ft[(size_t)j*ldF+numS+r]=Ot[(size_t)j*ldO+r];
+        }
 
         // thermal noise per sample, white up to Nyquist (one-sided density 4kT R, i.e. variance 2kT R fs), as uniform
         // samples of the same variance: a series voltage for a noisy source, a parallel current for a resistor
@@ -580,7 +596,7 @@ private:
 
     double T = 1.0 / 192000.0;
     int numNodes = 0, numAux = 0, N = 0, m = 0, numS = 0, numSrc = 0, numNoise = 0, nzMain = 0, nz = 0;
-    bool dirty = true;
+    bool dirty = true, finiteK = false;
 
     static constexpr double kBoltzmann = 1.380649e-23;
     bool noiseOn = false;
@@ -596,9 +612,9 @@ private:
     std::vector<Port> ports;
     std::vector<int> outputs;
 
-    std::vector<double> K, P, M, O;
-    std::vector<double> Pt, Mt, Ot; // P, M, O column by column (rows padded to ldP / ldM / ldO): the per-sample products
-    int ldP = 0, ldM = 0, ldO = 0;
+    std::vector<double> K, Kt, P, M, O;
+    std::vector<double> Pt, Mt, Ot, Ft; // P, M, O, and the fused state/output matrix, column-major
+    int ldP = 0, ldM = 0, ldO = 0, ldF = 0;
     std::vector<double> z;     // [s; u; i]: reactive states, then the inputs and port currents of this sample
     std::vector<double> x, p0; // x: output node voltages (others stay 0)
     std::vector<double> zSaved, xSaved;
