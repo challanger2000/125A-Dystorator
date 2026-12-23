@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.0.3 LANGUAGES CXX)
+project(DystoratorDSP VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -40,4 +40,52 @@ if(DYSTORATOR_JUCE_REFERENCE)
     endif()
     target_compile_definitions(amp_path_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(amp_path_test PRIVATE juce::juce_dsp juce::juce_recommended_config_flags)
+endif()
+
+# Windows x64 VST3 only. Keep the native DSP build independent of JUCE.
+option(DYSTORATOR_VST3 "Build the 125A Dystorator VST3 and integration tests" OFF)
+if(DYSTORATOR_VST3)
+    if(NOT TARGET juce::juce_dsp)
+        include(FetchContent)
+        FetchContent_Declare(JUCE URL https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.4.zip DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        FetchContent_MakeAvailable(JUCE)
+    endif()
+    juce_add_plugin(Dystorator
+        VERSION 0.1.0
+        COMPANY_NAME "125A"
+        BUNDLE_ID com.challanger2000.dystorator
+        PLUGIN_MANUFACTURER_CODE A125
+        PLUGIN_CODE Dy51
+        FORMATS VST3
+        PRODUCT_NAME "125A Dystorator"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        VST3_CATEGORIES Fx Distortion
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    set(DYSTORATOR_PLUGIN_SOURCES Source/plugin/PluginProcessor.cpp Source/plugin/PluginEditor.cpp)
+    target_sources(Dystorator PRIVATE ${DYSTORATOR_PLUGIN_SOURCES})
+    target_include_directories(Dystorator PRIVATE Source)
+    target_compile_definitions(Dystorator PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(Dystorator PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+        PUBLIC juce::juce_recommended_config_flags)
+    # Strict FP for the amp and exact/reference comparisons.
+    if(MSVC)
+        target_compile_options(Dystorator PRIVATE /fp:strict)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(Dystorator PRIVATE -ffp-contract=off)
+    endif()
+    juce_add_console_app(dystorator_host_test PRODUCT_NAME "Dystorator host test")
+    target_sources(dystorator_host_test PRIVATE tests/plugin_host_test.cpp ${DYSTORATOR_PLUGIN_SOURCES})
+    target_include_directories(dystorator_host_test PRIVATE Source)
+    target_compile_definitions(dystorator_host_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(dystorator_host_test PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp juce::juce_recommended_config_flags)
+    if(MSVC)
+        target_compile_options(dystorator_host_test PRIVATE /fp:strict)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(dystorator_host_test PRIVATE -ffp-contract=off)
+    endif()
+    add_test(NAME dystorator_host_test COMMAND $<TARGET_FILE:dystorator_host_test>)
 endif()

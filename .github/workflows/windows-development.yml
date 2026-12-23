@@ -1,0 +1,52 @@
+name: Windows VST3 development
+on:
+  push:
+    branches:
+      - dev/dystorator-restart-2026-12-23
+    paths:
+      - 'Source/**'
+      - 'tests/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/windows-development.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dystorator-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure pinned JUCE 8.0.4
+        run: cmake -S . -B build -A x64 -DDYSTORATOR_VST3=ON -DDYSTORATOR_JUCE_REFERENCE=ON
+      - name: Build Windows x64
+        run: cmake --build build --config Release --target Dystorator_VST3 dystorator_host_test core_smoke math_precision solver_equivalence fault_recovery oversampling_policy --parallel 2
+      - name: Native core tests
+        run: ctest --test-dir build -C Release --output-on-failure -E dystorator_host_test
+      - name: Processor and GUI integration test
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          $exe = Get-ChildItem build -Recurse -Filter 'Dystorator host test.exe' | Select-Object -First 1
+          if (!$exe) { throw 'Integration test executable missing' }
+          & $exe.FullName "$pwd\package\GUI.png" | Tee-Object -FilePath package\HOST-TEST.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Integration test failed' }
+      - name: Assemble test package
+        shell: pwsh
+        run: |
+          $vst = Get-ChildItem build -Recurse -Directory -Filter '125A Dystorator.vst3' | Select-Object -First 1
+          if (!$vst) { throw 'VST3 bundle missing' }
+          Copy-Item $vst.FullName package -Recurse
+          Copy-Item LICENSE package\LICENSE.txt
+          Copy-Item installer\THIRD-PARTY-NOTICES.txt package
+          Copy-Item installer\START-HERE.txt package
+          Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 125A-Dystorator-v0.1.0-Windows-x64-DEVELOPMENT
+          path: package/
+          if-no-files-found: error
+          retention-days: 7

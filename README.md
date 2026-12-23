@@ -2,20 +2,25 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Precision-first DSP development (0.0.3, not a VST3 yet)
+## Development VST3 (0.1.0; Windows x64 only)
 
-Retained: Clean/Blue/Red preamp, power amp and supply, gain and tone controls, Precision Drive and TS9, single-band input gate, built-in cabinet filter and cabinet IR loudness-matching utilities. The original JUCE amp wrapper remains an 8x reference at 44.1 kHz by default; its circuit equations, component values, Newton convergence criteria and oversampling filter remain unchanged. An optional 4x-capped Economy setting is available at prepare time; the higher-aliasing 2x mode is not offered at 44.1 kHz. See [oversampling measurements](docs/OVERSAMPLING-20261223.md). The solver arithmetic is reorganized without changing operation order, and two fixed-exponent powers use a high-precision table. See [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md).
+A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, independent stereo or single-amp mono, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. The original 8x reference at 44.1 kHz is default; optional Economy caps the factor at 4x and is activated on the next host preparation (not during audio processing).
 
-Removed from the working tree: loop multiband gate, transpose, 1176, 10-band EQ, phaser, delay, reverb, old plugin shell and GUI. Full original reference is preserved in the saved source archive; previous Dystorator history is on the archive branch. The IR loader, final plugin host/state/presets, stereo processing, GUI and host-side quality selection are planned, not implemented in this new branch.
+The original component equations and PCM processing are unchanged from 0.0.3. Removed stages (multiband loop gate, transpose, 1176, 10-band EQ, phaser, delay, reverb) are not present. VST3 wrapper and distinct GUI are development-only; no Studio One validation or release claim.
 
-Native smoke checks (CMake 3.22+, C++17):
+- [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md)
+- [Oversampling measurements](docs/OVERSAMPLING-20261223.md)
+- [Integration scope and limitations](docs/PLUGIN-20261223.md)
+
+Windows build (Visual Studio 2022, CMake 3.22+):
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
+cmake -S . -B build -A x64 -DDYSTORATOR_VST3=ON
+cmake --build build --config Release --target Dystorator_VST3 dystorator_host_test
+ctest --test-dir build -C Release -R dystorator_host_test --output-on-failure
 ```
+The pinned JUCE 8.0.4 dependency is fetched by CMake. No ASIO SDK or standalone app required. Native C++ tests can still be built without JUCE by leaving the plugin option off.
 
-The original NAM comparison utilities require separately obtained NAM captures, not bundled. The JUCE amp-path reference test is opt-in via `-DDYSTORATOR_JUCE_REFERENCE=ON`; it downloads pinned JUCE 8.0.4. No VST3 packaging, real Windows host validation, or realtime qualification is implied.
+The development workflow builds the Windows VST3, runs core/processor tests and uploads a complete test package. The old `main`/archive branch is untouched.
 
 ## Attribution and license
 

@@ -1,0 +1,25 @@
+125A Dystorator v0.1.0 — WINDOWS X64 DEVELOPMENT TEST
+====================================================
+NOT a release. No old Dystorator plugin is overwritten by this new VST3 class ID.
+
+1. Copy the complete "125A Dystorator.vst3" folder into
+   C:\Program Files\Common Files\VST3
+2. Rescan VST3 in the DAW. Insert on a mono guitar track first.
+3. Default: RED channel, original 8x at 44.1 kHz, built-in cabinet.
+4. Economy: up to 4x. Select it, save and reopen the project or reactivate
+   the audio engine so prepareToPlay runs. Check Active 4x in the GUI.
+   Quality changes never perform heavy circuit setup in the audio callback.
+5. Turn Cabinet off for a separate external IR loader. LOAD IR reads the
+   first channel of a WAV/AIFF; built-in loudness matching is retained.
+   The loaded matched IR is embedded in the DAW project state.
+6. Mono-to-stereo duplicates one processed amp, true stereo processes two
+   independent amps (more CPU). Start with mono for this test.
+7. Removed: multiband gate, transpose, 1176, EQ, phaser, delay, reverb.
+   This changes the sound of previous sessions using those stages.
+8. Test CPU and sound with a fixed DI at 44.1 kHz, same buffer size and
+   settings as Djenty Donkey, with the removed effects disabled.
+   This build is not yet qualified in Studio One / Fender Studio Pro.
+
+Derived from Djenty Donkey 1.0.0 by SteveAsAConstant under GNU AGPLv3.
+Build/source: https://github.com/challanger2000/125A-Dystorator
+See LICENSE.txt and THIRD-PARTY-NOTICES.txt.

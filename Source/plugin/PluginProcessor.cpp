@@ -1,0 +1,292 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <cstring>
+
+namespace dyst
+{
+Processor::Processor()
+    : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::mono(), true)
+                                     .withOutput("Output", juce::AudioChannelSet::mono(), true)),
+      parameters(*this, nullptr, "DYSTORATOR_STATE", createParameterLayout())
+{
+    auto get = [this](const char* id) { auto* v=parameters.getRawParameterValue(id); jassert(v); return v; };
+    p.inGain=get(ids::inGain); p.gateOn=get(ids::inGateOn); p.gateThresh=get(ids::inGateThresh); p.gateRelease=get(ids::inGateRelease);
+    p.boostOn=get(ids::boostOn); p.boostDrive=get(ids::boostDrive); p.boostTone=get(ids::boostTone); p.boostLevel=get(ids::boostLevel);
+    p.boostAttack=get(ids::boostAttack); p.boostModel=get(ids::boostModel);
+    p.channel=get(ids::channel); p.bright=get(ids::ampBright); p.crunch=get(ids::ampCrunch); p.noise=get(ids::ampNoise); p.tubes=get(ids::tubeSet);
+    p.gain=get(ids::ampGain); p.bass=get(ids::bass); p.mid=get(ids::mid); p.treble=get(ids::treble);
+    p.presence=get(ids::presence); p.resonance=get(ids::resonance); p.master=get(ids::master); p.volume=get(ids::ampVolume);
+    p.cabOn=get(ids::cabOn); p.outGain=get(ids::outGain);
+}
+Processor::~Processor() { releaseResources(); }
+bool Processor::isBusesLayoutSupported(const BusesLayout& l) const
+{
+    const auto in=l.getMainInputChannelSet(), out=l.getMainOutputChannelSet();
+    return (in==juce::AudioChannelSet::mono() && (out==juce::AudioChannelSet::mono() || out==juce::AudioChannelSet::stereo()))
+        || (in==juce::AudioChannelSet::stereo() && out==juce::AudioChannelSet::stereo());
+}
+
+void Processor::Channel::prepare(double rate,int block,vamp::AmpQuality quality)
+{
+    amp.prepare(rate,block,quality);
+    gate.prepare(rate);
+    const juce::dsp::ProcessSpec spec{rate,static_cast<juce::uint32>(block),1};
+    input.prepare(spec); output.prepare(spec);
+    input.setRampDurationSeconds(.05); output.setRampDurationSeconds(.05);
+}
+void Processor::Channel::pre(float* x,int n,float db,bool on,float threshold,float release)
+{
+    for(int i=0;i<n;++i)
+    {
+        // Preserve the last valid sample for broken upstream streams.
+        // Bound exceptional host values before conversion to physical volts.
+        if(std::isfinite(x[i])) lastInput=std::clamp(x[i],-1000.f,1000.f);
+        x[i]=lastInput;
+    }
+    input.setGainDecibels(db);
+    float* ptr[]={x};
+    juce::dsp::AudioBlock<float> b(ptr,1,static_cast<size_t>(n));
+    input.process(juce::dsp::ProcessContextReplacing<float>(b));
+    if(on && !gateWasOn) gate.reset();
+    gateWasOn=on;
+    if(on) gate.process(x,n,threshold,release);
+}
+void Processor::Channel::post(float* x,int n,float db)
+{
+    output.setGainDecibels(db);
+    float* ptr[]={x};
+    juce::dsp::AudioBlock<float> b(ptr,1,static_cast<size_t>(n));
+    output.process(juce::dsp::ProcessContextReplacing<float>(b));
+    for(int i=0;i<n;++i) if(!std::isfinite(x[i])) x[i]=0.f;
+}
+
+Processor::Cabinet::Cabinet(const IR& ir,double fs,int block,int ch)
+{
+    for(int c=0;c<ch;++c)
+    {
+        vamp::setupFallbackCab(builtIn[c],fs);
+        if(!ir.samples.empty())
+        {
+            auto cv=std::make_unique<juce::dsp::Convolution>();
+            juce::AudioBuffer<float> buf(1,static_cast<int>(ir.samples.size()));
+            buf.copyFrom(0,0,ir.samples.data(),static_cast<int>(ir.samples.size()));
+            // The IR is loaded before prepare, so the first process call uses it.
+            cv->loadImpulseResponse(std::move(buf),ir.rate,juce::dsp::Convolution::Stereo::no,
+                juce::dsp::Convolution::Trim::yes,juce::dsp::Convolution::Normalise::no);
+            cv->prepare({fs,static_cast<juce::uint32>(block),1});
+            convolution[c]=std::move(cv);
+        }
+    }
+}
+void Processor::Cabinet::process(int ch,float* x,int n)
+{
+    if(convolution[ch])
+    {
+        float* ptr[]={x};
+        juce::dsp::AudioBlock<float> b(ptr,1,static_cast<size_t>(n));
+        convolution[ch]->process(juce::dsp::ProcessContextReplacing<float>(b));
+    }
+    else
+        for(int i=0;i<n;++i)
+        {
+            float v=x[i]; for(auto& f:builtIn[ch]) v=f.process(v); x[i]=v;
+        }
+}
+
+void Processor::retire(Cabinet* c) noexcept
+{
+    if(!c) return;
+    auto* head=retired.load(std::memory_order_relaxed);
+    do { c->next=head; } while(!retired.compare_exchange_weak(head,c,std::memory_order_release,std::memory_order_relaxed));
+}
+void Processor::collectRetired() noexcept
+{
+    auto* c=retired.exchange(nullptr,std::memory_order_acquire);
+    while(c) { auto* next=c->next; delete c; c=next; }
+}
+void Processor::cleanupCabinets() noexcept
+{
+    delete pending.exchange(nullptr);
+    delete active; active=nullptr;
+    delete outgoing; outgoing=nullptr;
+    collectRetired();
+}
+void Processor::publishIR(IR ir)
+{
+    const std::lock_guard<std::mutex> guard(control);
+    std::unique_ptr<Cabinet> replacement;
+    if(blockLimit>0) replacement=std::make_unique<Cabinet>(ir,rate,blockLimit,nChannels);
+    desiredIR=std::move(ir);
+    if(replacement) delete pending.exchange(replacement.release(),std::memory_order_acq_rel);
+    collectRetired();
+}
+void Processor::beginCabinetChange() noexcept
+{
+    if(outgoing) return;
+    if(auto* next=pending.exchange(nullptr,std::memory_order_acq_rel))
+    {
+        outgoing=active; active=next; fadePos=0;
+    }
+}
+
+void Processor::prepareToPlay(double fs,int maxBlock)
+{
+    const std::lock_guard<std::mutex> guard(control);
+    cleanupCabinets();
+    rate=fs; blockLimit=std::max(1,maxBlock); nChannels=getTotalNumInputChannels();
+    nChannels=std::clamp(nChannels,1,2);
+    const bool eco=economy.load();
+    const auto quality=eco?vamp::AmpQuality::Economy:vamp::AmpQuality::Reference;
+    for(int c=0;c<2;++c)
+    {
+        channels[c].reset();
+        if(c<nChannels) { channels[c]=std::make_unique<Channel>(); channels[c]->prepare(fs,blockLimit,quality); }
+    }
+    active=new Cabinet(desiredIR,rate,blockLimit,nChannels);
+    cabScratch.setSize(nChannels,blockLimit);
+    fadeSamples=std::max(1,juce::roundToInt(.015*rate)); fadePos=0;
+    activeEco.store(eco); factor.store(channels[0]->amp.getOversamplingFactor());
+    setLatencySamples(channels[0]->amp.getLatencySamples()); // zero-latency convolution
+    inputPeak=0.f; outputPeak=0.f;
+}
+void Processor::releaseResources()
+{
+    const std::lock_guard<std::mutex> guard(control);
+    blockLimit=0; factor.store(0);
+    cleanupCabinets();
+    for(auto& c:channels) c.reset();
+    cabScratch.setSize(0,0);
+}
+void Processor::peak(std::atomic<float>& dst,const float* x,int n) noexcept
+{
+    float p=0; for(int i=0;i<n;++i) p=std::max(p,std::abs(x[i]));
+    float old=dst.load(std::memory_order_relaxed);
+    while(p>old&&!dst.compare_exchange_weak(old,p,std::memory_order_relaxed)) {}
+}
+void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    midi.clear();
+    if(blockLimit<=0 || !active) { b.clear(); return; }
+    const int length=b.getNumSamples(), outs=std::min(b.getNumChannels(),getTotalNumOutputChannels());
+    const int ins=std::min(nChannels,b.getNumChannels());
+    if(ins<1 || outs<1) { b.clear(); return; }
+    auto v=[](std::atomic<float>* f){return f->load(std::memory_order_relaxed);};
+    vamp::AmpSim::Settings s;
+    s.channel=juce::roundToInt(v(p.channel)); s.bright=v(p.bright)>.5f; s.crunch=v(p.crunch)>.5f; s.noise=v(p.noise)>.5f;
+    s.tubeSet=juce::roundToInt(v(p.tubes)); s.gain=v(p.gain)*.1f; s.bass=v(p.bass)*.1f; s.mid=v(p.mid)*.1f; s.treble=v(p.treble)*.1f;
+    s.presence=v(p.presence)*.1f; s.resonance=v(p.resonance)*.1f; s.master=v(p.master)*.1f; s.volumeDb=v(p.volume);
+    s.boostOn=v(p.boostOn)>.5f; s.boostDrive=v(p.boostDrive)*.1f; s.boostBright=v(p.boostTone)*.1f;
+    s.boostLevel=v(p.boostLevel)*.1f; s.boostAttack=juce::roundToInt(v(p.boostAttack))-1; s.boostModel=juce::roundToInt(v(p.boostModel));
+    const auto inDb=v(p.inGain), outDb=v(p.outGain), threshold=v(p.gateThresh), release=v(p.gateRelease);
+    const bool gateOn=v(p.gateOn)>.5f, cabOn=v(p.cabOn)>.5f;
+    beginCabinetChange();
+    if(!cabOn && outgoing) { retire(outgoing); outgoing=nullptr; }
+    for(int start=0;start<length;start+=blockLimit)
+    {
+        const int n=std::min(blockLimit,length-start);
+        for(int c=0;c<ins;++c)
+        {
+            auto* x=b.getWritePointer(c,start); auto& chain=*channels[c];
+            chain.pre(x,n,inDb,gateOn,threshold,release);
+            peak(inputPeak,x,n);
+            chain.amp.process(x,n,s);
+            if(cabOn)
+            {
+                if(outgoing)
+                {
+                    float* old=cabScratch.getWritePointer(c);
+                    std::copy(x,x+n,old);
+                    outgoing->process(c,old,n);
+                    active->process(c,x,n);
+                    for(int i=0;i<n;++i)
+                    {
+                        const float a=std::min(1.f,static_cast<float>(fadePos+i+1)/static_cast<float>(fadeSamples));
+                        x[i]=old[i]*(1.f-a)+x[i]*a;
+                    }
+                }
+                else active->process(c,x,n);
+            }
+            chain.post(x,n,outDb);
+            peak(outputPeak,x,n);
+        }
+        if(outgoing && (fadePos+=n)>=fadeSamples) { retire(outgoing); outgoing=nullptr; }
+        if(ins==1 && outs==2) b.copyFrom(1,start,b,0,start,n);
+        for(int c=outs;c<b.getNumChannels();++c) b.clear(c,start,n);
+    }
+}
+bool Processor::validIR(const IR& ir) noexcept
+{
+    if(ir.samples.empty()) return true;
+    if(!std::isfinite(ir.rate)||ir.rate<8000.||ir.rate>384000.||ir.samples.size()>2000000
+       ||ir.samples.size()>static_cast<size_t>(ir.rate*10.0)) return false;
+    bool nonzero=false;
+    for(float x:ir.samples) { if(!std::isfinite(x)||std::abs(x)>1e6f) return false; nonzero|=x!=0.f; }
+    return nonzero;
+}
+bool Processor::loadIR(const juce::File& file,juce::String& error)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
+    if(!reader || reader->lengthInSamples<=0 || !std::isfinite(reader->sampleRate)
+        ||reader->sampleRate<8000.||reader->sampleRate>384000.)
+    { error="Invalid or unsupported IR file."; return false; }
+    const int n=static_cast<int>(std::min<juce::int64>(reader->lengthInSamples,
+        std::min<juce::int64>(2000000,static_cast<juce::int64>(reader->sampleRate*10.))));
+    juce::AudioBuffer<float> mono(1,n);
+    if(!reader->read(&mono,0,n,0,true,false)) { error="IR could not be decoded."; return false; }
+    IR ir; ir.name=file.getFileName(); ir.rate=reader->sampleRate;
+    ir.samples.assign(mono.getReadPointer(0),mono.getReadPointer(0)+n);
+    if(!validIR(ir)) { error="IR is silent, non-finite, or invalid."; return false; }
+    const double g=vamp::cabMatchGain(ir.samples.data(),n,ir.rate);
+    if(!std::isfinite(g)||g<=0||g>1e6) { error="IR matching gain out of range."; return false; }
+    for(auto& x:ir.samples) x*=static_cast<float>(g);
+    if(!validIR(ir)) { error="Invalid matched IR."; return false; }
+    publishIR(std::move(ir)); return true;
+}
+void Processor::clearIR() { publishIR({}); }
+juce::String Processor::irName() const
+{
+    const std::lock_guard<std::mutex> guard(control);
+    return desiredIR.name.isEmpty()?"Built-in 4x12":desiredIR.name;
+}
+void Processor::getStateInformation(juce::MemoryBlock& dst)
+{
+    auto tree=parameters.copyState();
+    tree.setProperty("economy",economy.load(),nullptr);
+    {
+        const std::lock_guard<std::mutex> guard(control);
+        tree.setProperty("irName",desiredIR.name,nullptr);
+        tree.setProperty("irRate",desiredIR.rate,nullptr);
+        juce::MemoryBlock mb(desiredIR.samples.data(),desiredIR.samples.size()*sizeof(float));
+        tree.setProperty("irData",mb.toBase64Encoding(),nullptr);
+    }
+    if(auto xml=tree.createXml()) copyXmlToBinary(*xml,dst);
+}
+void Processor::setStateInformation(const void* data,int bytes)
+{
+    if(!data || bytes<=0 || bytes>16000000) return;
+    auto xml=getXmlFromBinary(data,bytes);
+    if(!xml || !xml->hasTagName(parameters.state.getType().toString())) return;
+    auto tree=juce::ValueTree::fromXml(*xml);
+    IR ir;
+    ir.name=tree.getProperty("irName").toString().substring(0,256);
+    ir.rate=static_cast<double>(tree.getProperty("irRate",0.));
+    const auto raw=tree.getProperty("irData").toString();
+    if(raw.isNotEmpty())
+    {
+        juce::MemoryBlock mb;
+        if(!mb.fromBase64Encoding(raw)||mb.getSize()%sizeof(float)!=0||mb.getSize()>2000000*sizeof(float)) return;
+        ir.samples.resize(mb.getSize()/sizeof(float));
+        std::memcpy(ir.samples.data(),mb.getData(),mb.getSize());
+        if(!validIR(ir)) return;
+    }
+    else ir={};
+    economy.store(static_cast<bool>(tree.getProperty("economy",false)));
+    parameters.replaceState(tree);
+    publishIR(std::move(ir));
+}
+juce::AudioProcessorEditor* Processor::createEditor(){return new Editor(*this);}
+}
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new dyst::Processor();}
