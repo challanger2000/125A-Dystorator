@@ -74,19 +74,29 @@ int main(int argc,char** argv)
         vamp::AmpSim original; original.prepare(fs,block);
         vamp::AmpSim::Settings s; s.gain=6.9f*.1f; s.master=4.6f*.1f; s.treble=6.f*.1f;
         vamp::Biquad cab[5];vamp::setupFallbackCab(cab,fs);
+        // Match the original host wrapper's two 50 ms gain ramps, including
+        // JUCE's initial linear SmoothedValue of zero at stream start.
+        juce::dsp::Gain<float> refInput, refOutput;
+        refInput.prepare({fs,block,1});refOutput.prepare({fs,block,1});
+        refInput.setRampDurationSeconds(.05);refOutput.setRampDurationSeconds(.05);
         check(p.activeFactor()==8&&p.getLatencySamples()==original.getLatencySamples(),"8x reference and reported amp latency");
         juce::AudioBuffer<float> b(1,block), ref(1,block);
         double square=0, signal=0, time=0;
         for(int off=0;off<8192;off+=block)
         {
             input(b,off);ref.copyFrom(0,0,b,0,0,block);
+            refInput.setGainDecibels(0.f);refOutput.setGainDecibels(0.f);
+            auto audioBlock=juce::dsp::AudioBlock<float>(ref);
+            auto context=juce::dsp::ProcessContextReplacing<float>(audioBlock);
+            refInput.process(context);
             original.process(ref.getWritePointer(0),block,s);
             for(int i=0;i<block;++i){float x=ref.getSample(0,i);for(auto& f:cab)x=f.process(x);ref.setSample(0,i,x);}
+            refOutput.process(context);
             const auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
             time+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
             for(int i=0;i<block;++i){double a=b.getSample(0,i),r=ref.getSample(0,i);square+=(a-r)*(a-r);signal+=r*r;}
         }
-        // JUCE's unity gains and mono I/O add no intended tone change.
+        // Compare the entire unchanged chain including identical input/output ramps.
         std::printf("reference residual %.6g, CPU %.3f%% one logical core\n",std::sqrt(square/std::max(signal,1e-30)),100*time/(8192/fs));
         check(signal>1e-6&&square/std::max(signal,1e-30)<1e-10,"default mono matches direct reference amp + built-in cabinet (-100 dB gate)");
         p.requestEconomy(true);check(p.activeFactor()==8&&p.qualityPending(),"quality request never re-prepares in audio callback");

@@ -259,8 +259,13 @@ void Processor::getStateInformation(juce::MemoryBlock& dst)
         const std::lock_guard<std::mutex> guard(control);
         tree.setProperty("irName",desiredIR.name,nullptr);
         tree.setProperty("irRate",desiredIR.rate,nullptr);
-        juce::MemoryBlock mb(desiredIR.samples.data(),desiredIR.samples.size()*sizeof(float));
-        tree.setProperty("irData",mb.toBase64Encoding(),nullptr);
+        juce::String encoded;
+        if(!desiredIR.samples.empty())
+        {
+            juce::MemoryBlock mb(desiredIR.samples.data(),desiredIR.samples.size()*sizeof(float));
+            encoded=mb.toBase64Encoding();
+        }
+        tree.setProperty("irData",encoded,nullptr);
     }
     if(auto xml=tree.createXml()) copyXmlToBinary(*xml,dst);
 }
@@ -279,11 +284,17 @@ void Processor::setStateInformation(const void* data,int bytes)
         juce::MemoryBlock mb;
         if(!mb.fromBase64Encoding(raw)||mb.getSize()%sizeof(float)!=0||mb.getSize()>2000000*sizeof(float)) return;
         ir.samples.resize(mb.getSize()/sizeof(float));
-        std::memcpy(ir.samples.data(),mb.getData(),mb.getSize());
+        if(!ir.samples.empty())std::memcpy(ir.samples.data(),mb.getData(),mb.getSize());
         if(!validIR(ir)) return;
+        if(ir.samples.empty())ir={};
+        else if(ir.name.isEmpty())ir.name="Embedded IR";
     }
     else ir={};
     economy.store(static_cast<bool>(tree.getProperty("economy",false)));
+    tree.removeProperty("irName",nullptr);
+    tree.removeProperty("irRate",nullptr);
+    tree.removeProperty("irData",nullptr);
+    tree.removeProperty("economy",nullptr);
     parameters.replaceState(tree);
     publishIR(std::move(ir));
 }
