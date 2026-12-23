@@ -20,7 +20,6 @@
 #include <vector>
 #include "dsp/AmpSim.h"
 #include "dsp/FFT.h"
-#include "dsp/MultibandGate.h"
 #include "NamWaveNet.h"
 
 namespace
@@ -434,7 +433,7 @@ SwitchResult crunchTest (bool from, double fadeMs)
 }
 
 // Sustain: a 110 Hz note (8 harmonics) picked at peakV and decaying at decayDbPerS, through the plugin amp path
-// (gate off and with the default 3-band gate keyed by the input) and the NAM capture. Output level (RMS over 100 ms)
+// and the NAM capture. Output level (RMS over 100 ms)
 // every 0.5 s, dB re the level 0.2 s after the pick.
 void sustainTest (const namcmp::NamWaveNet* nam, double peakV, double decayDbPerS)
 {
@@ -448,14 +447,6 @@ void sustainTest (const namcmp::NamWaveNet* nam, double peakV, double decayDbPer
     };
     const auto x = sample (note, fs, secs);
     const auto amp = pluginPath (note, secs);
-    Signal gated = amp;
-    {
-        vamp::MultibandGate gate;
-        gate.prepare (fs);
-        std::vector<float> a (gated.begin(), gated.end()), k (x.begin(), x.end());
-        gate.process (a.data(), k.data(), (int) a.size(), vamp::MultibandGate::Settings {});
-        std::copy (a.begin(), a.end(), gated.begin());
-    }
     Signal namOut;
     if (nam) namOut = namPath (*nam, note, secs);
 
@@ -466,11 +457,11 @@ void sustainTest (const namcmp::NamWaveNet* nam, double peakV, double decayDbPer
         return 10.0 * std::log10 (std::max (e / std::max (n, 1), 1e-30));
     };
     std::printf ("\n== sustain: 110 Hz note, %.2f V peak, input decaying %.0f dB/s (output dB re 0.2 s after the pick) ==\n", peakV, decayDbPerS);
-    std::printf ("%6s %8s | %10s %10s %10s\n", "t (s)", "input", "amp", "amp+gate", nam ? "NAM 6505" : "");
-    const double x0 = level (x, 0.2), a0 = level (amp, 0.2), g0 = level (gated, 0.2), n0 = nam ? level (namOut, 0.2) : 0.0;
+    std::printf ("%6s %8s | %10s %10s\n", "t (s)", "input", "amp", nam ? "NAM 6505" : "");
+    const double x0 = level (x, 0.2), a0 = level (amp, 0.2), n0 = nam ? level (namOut, 0.2) : 0.0;
     for (double t = 0.2; t < secs - 0.1; t += 0.5)
     {
-        std::printf ("%6.1f %+8.1f | %+10.1f %+10.1f", t, level (x, t) - x0, level (amp, t) - a0, level (gated, t) - g0);
+        std::printf ("%6.1f %+8.1f | %+10.1f", t, level (x, t) - x0, level (amp, t) - a0);
         if (nam) std::printf (" %+10.1f", level (namOut, t) - n0);
         std::printf ("\n");
     }

@@ -100,6 +100,22 @@ public:
 
     int numPorts() const { return (int) ports.size(); }
     int numInputs() const { return (int) sources.size(); }
+    int numNodesTotal() const { return numNodes; }
+
+    // Element topology, for a DC operating point solved in a second instance of the same circuit (SemiNetwork):
+    // capacitor / inductor / port idx -> its nodes (a, b)
+    int numCaps() const { return (int) caps.size(); }
+    int numInds() const { return (int) inds.size(); }
+    void capNodes (int idx, int& a, int& b) const { a = caps[(size_t) idx].a; b = caps[(size_t) idx].b; }
+    void indNodes (int idx, int& a, int& b) const { a = inds[(size_t) idx].a; b = inds[(size_t) idx].b; }
+    void portNodes (int idx, int& a, int& b) const { a = ports[(size_t) idx].a; b = ports[(size_t) idx].b; }
+    // inductor idx's companion conductance T / 2L (after prepare)
+    double indConductance (int idx) const { return inds[(size_t) idx].gl; }
+
+    // Start inductor idx (addL's return value) carrying current i (a -> b) at zero voltage: the DC steady state of
+    // its trapezoidal companion (i = gl v + ieq, v = 0). Call after prepare().
+    void setIndCurrent (int idx, double i) { z[caps.size() + (size_t) idx] = i; }
+
     void prepare (double sampleRate)
     {
         T = 1.0 / sampleRate;
@@ -332,11 +348,9 @@ public:
         _mm256_zeroupper(); // back to SSE code without the transition penalty
     }
 
-private:
-    // Only the target-isolated AVX entry may inline this helper.
     // 4 Q rows of matVecTAvx, all columns
     template <int Q>
-    VAMP_AVX_HELPER static void tileAvx (const double* At, int ld, int cols, const double* v, double* out)
+    VAMP_AVX_FN static inline void tileAvx (const double* At, int ld, int cols, const double* v, double* out)
     {
         __m256d s[Q];
         for (int k = 0; k < Q; ++k) s[k] = _mm256_setzero_pd();
@@ -347,7 +361,6 @@ private:
         }
         for (int k = 0; k < Q; ++k) _mm256_storeu_pd (out + 4 * k, s[k]);
     }
-public:
 #endif
 
     // 2 P rows of matVecT, all columns

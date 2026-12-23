@@ -100,22 +100,4 @@ inline double cabMatchGain (const float* h, int n, double rate)
     const double l = cabLoudness (h, n, rate);
     return l > 1e-30 ? std::sqrt (fallback / l) : 1.0;
 }
-
- 
-// Dystorator extension: one gain for both stereo IR channels, preserving the
-// original interchannel amplitude ratio, polarity and phase. Arithmetic mean
-// of channel weighted powers (not a destructive L/R waveform downmix).
-// Control/preparation thread only; never invoke during an audio callback.
-inline double cabMatchGainStereo (const float* left, const float* right, int n, double rate)
-{
-    const double leftPower = cabLoudness (left, n, rate);
-    const double rightPower = cabLoudness (right, n, rate);
-    const double meanPower = 0.5 * (leftPower + rightPower);
-    if (! std::isfinite (meanPower) || meanPower <= 1e-30) return 1.0;
-    if (leftPower > 1e-30)
-        return cabMatchGain (left, n, rate) * std::sqrt (leftPower / meanPower);
-    if (rightPower > 1e-30)
-        return cabMatchGain (right, n, rate) * std::sqrt (rightPower / meanPower);
-    return 1.0;
-}
 } // namespace vamp

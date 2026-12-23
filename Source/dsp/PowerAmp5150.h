@@ -36,7 +36,7 @@ struct KorenPentode
     static Screen screenTerms (double vg2k)
     {
         // scale = 2/kg1 (vg2k/kp)^ex; vg2k <= 0 -> no plate current (as Koren's E1 <= 0)
-        return { vg2k, vg2k > 0.0 ? 1.0 / vg2k : 0.0, vg2k > 0.0 ? 2.0 / kg1 * std::exp (ex * std::log (vg2k / kp)) : 0.0 };
+        return { vg2k, 1.0 / vg2k, vg2k > 0.0 ? 2.0 / kg1 * std::exp (ex * std::log (vg2k / kp)) : 0.0 };
     }
 
     // plate current of ONE tube and its derivatives w.r.t. Vpk and Vg1k
@@ -50,7 +50,6 @@ struct KorenPentode
     // diodes dominate, and the smooth knee keeps Newton's method well behaved.
     inline void plate (double vpk, double vg1k, const Screen& s, double& ip, double& dVpk, double& dVg1) const
     {
-        if (s.vg2k <= 0.0) { ip = dVpk = dVg1 = 0.0; return; }
         if (exact) { plateExact (vpk, vg1k, s.vg2k, ip, dVpk, dVg1); return; }
         constexpr double kpOverMu = kp / mu, invKvb = 1.0 / kvb;
         const double x = kpOverMu + kp * vg1k * s.inv;
@@ -80,7 +79,6 @@ struct KorenPentode
     // The same with the original formula: reference for the tests
     inline void plateExact (double vpk, double vg1k, double vg2k, double& ip, double& dVpk, double& dVg1) const
     {
-        if (vg2k <= 0.0) { ip = dVpk = dVg1 = 0.0; return; }
         constexpr double kpOverMu = kp / mu, invKvb = 1.0 / kvb, twoOverKg1 = 2.0 / kg1;
         const double x = kpOverMu + kp * vg1k / vg2k;
         double sp, sig;
@@ -113,8 +111,7 @@ struct KorenPentode
         const double b = vg2k / mu + vg1k;
         const double x = kp * (1.0 / mu + vg1k / vg2k);
         const double sp = x > 30.0 ? x : (x < -30.0 ? std::exp (x) : std::log1p (std::exp (x)));
-        const double positive = vg2k / kp * sp;
-        const double base = positive > 0.0 ? 2.0 / kg1 * std::exp (ex * std::log (positive)) : 0.0;
+        const double base = 2.0 / kg1 * std::exp (ex * std::log (vg2k / kp * sp)); // pow (., ex), faster (log (0) -> 0)
         return currentScale * ((b > 0.0 ? std::exp (ex * std::log (b)) / kg2 : 0.0) + base * (1.5707963267948966 - std::atan (vpk / kvb)));
     }
 };

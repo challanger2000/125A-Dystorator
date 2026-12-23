@@ -1,89 +1,26 @@
 # 125A Dystorator
 
-**Windows x64 VST3 – development candidate 0.1.0.**
-**Manufacturer:** 125A Systems. **Status:** Unreleased; not a FINAL or V1 package.
+Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-Compact high-gain guitar amplifier simulator with two independent nonlinear
-left/right amp signal paths for stereo virtual guitars. The component-level
-tube model originates from the AGPLv3 open-source
-amp simulator developed by SteveAsAConstant (see Attribution and License).
-The 125A variant adds its own stereo amp routing, selectable processing quality,
-independent stereo cabinet IR handling and post-cabinet low/high cut filters.
+## Clean DSP baseline (0.0.1, not a VST3 yet)
 
-## Active signal path
+Retained: Clean/Blue/Red preamp, power amp and supply, gain and tone controls, Precision Drive and TS9, single-band input gate, built-in cabinet filter and cabinet IR loudness-matching utilities. The original JUCE amp wrapper remains an 8x reference at 44.1 kHz; its oversampling and physical solver are not optimized in this commit.
 
-Input gain → input gate → selected
-amp circuit (CLEAN / BLUE / RED; stereo paths when selected) →
-builtin five-filter cabinet or loaded mono/stereo impulse response →
-low-cut and high-cut → output gain.
+Removed from the working tree: loop multiband gate, transpose, 1176, 10-band EQ, phaser, delay, reverb, old plugin shell and GUI. Full original reference is preserved in the saved source archive; previous Dystorator history is on the archive branch. The IR loader, final plugin host/state/presets, stereo processing, GUI and selectable quality modes are planned, not implemented in this new branch.
 
-The editor and VST3 host parameter list contain only live controls.
-Unused pedals, tube-set selection, transpose, compressor, loop gate, 10-band EQ, phaser, delay and reverb
-parameters have been removed from this **new, unreleased VST3 identity**.
-Earlier pre-release 125A state/preset XML may still be loaded: recognized
-obsolete control entries are discarded, while all currently supported
-parameters, cabinet IR and knob-curve upgrades remain intact.
-
-Built-in 125A factory presets are Default, Tight Rhythm, Modern Rhythm,
-Lead Sustain, Classic Crunch and Open Clean. None promise inactive effects,
-such as pitch shifting, delay or reverb.
-
-## Quality and CPU
-
-Select ECO for lower-CPU realtime tracking; STANDARD is an intermediate mode.
-Select HIGH manually before offline bounce. Automatic HIGH switching in offline
-host mode is **not implemented**. ECO/STEREO ASIO performance is not yet
-qualified on the owner i9-11900K. The plugin may be CPU intensive; no minimum
-CPU or maximal instance count is guaranteed from GitHub-hosted CPU tests.
-
-The current IR-level matching follows an amp-spectrum-weighted,
-K-weighted matching method inspired by the original v1.0.0 code,
-adapted to preserve L/R polarity and level ratios with one common gain.
-This changes loaded IR loudness compared to earlier unbranded test builds.
-Real-guitar level-matched listening and acceptance are outstanding.
-
-## Candidate install paths
-
-- Windows VST3: `C:\Program Files\Common Files\VST3\125A Dystorator.vst3`
-- User presets: `Documents\125A Systems\Dystorator\Presets`
-- Preset XML root: `DystoratorPreset`
-
-The product has a **new VST3 identity and preset namespace**, separate from
-earlier unbranded experimental builds. Do not assume projects or presets from
-those builds migrate automatically. Parameter IDs remain stable within this
-125A development line, but old plugin-class IDs are not used by the new product.
-
-## Development
-
-Requirements: Windows 10/11 x64, Visual Studio 2022 Build Tools with desktop
-C++, CMake 3.22+, JUCE 8.0.4. Source build:
-
-```bat
-build.bat
+Native smoke checks (CMake 3.22+, C++17):
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-Output: `%USERPROFILE%\vab-build\Dystorator_artefacts\Release\`.
-
-Build/test verification is pinned to exact source commits and Windows VST3
-artifacts; inspect `docs/V1-UPSTREAM-COMPACT-IR-REPAIR-20261027.md` and the
-GitHub Actions workflow reports. A successful build or validator does not
-imply Studio One realtime qualification or final release approval.
+The original NAM comparison utilities require separately obtained NAM captures, not bundled. The JUCE amp-path reference test is opt-in via `-DDYSTORATOR_JUCE_REFERENCE=ON`; it downloads pinned JUCE 8.0.4. No VST3 packaging, real Windows host validation, or realtime qualification is implied.
 
 ## Attribution and license
 
-Copyright in original contributions remains with their respective authors.
-The amplifier circuit, solver and some cabinet-level matching code
-are derived from the open-source project
-[SteveAsAConstant/djenty-donkey](https://github.com/SteveAsAConstant/djenty-donkey)
-and are adapted here under the **GNU AGPLv3**. Preserve original notices and
-make corresponding source available. See `LICENSE` and
-`installer/THIRD-PARTY-NOTICES.txt`, including the licenses applicable to
-JUCE and the Steinberg SDK.
+Derived from [SteveAsAConstant/djenty-donkey](https://github.com/SteveAsAConstant/djenty-donkey) version 1.0.0, originally licensed under GNU AGPLv3. Copyright in original work remains with its original authors. The repository link may no longer be publicly accessible. The source archive's README stated GNU AGPLv3; its source-file inventory did not contain a standalone LICENSE file, so an unmodified GNU AGPLv3 license text accompanies this branch. See [LICENSE](LICENSE) and [original third-party notices](installer/THIRD-PARTY-NOTICES.txt).
 
-Names of amplifier/pedal designs and manufacturers are used only to describe
-circuit inspirations; no endorsement or affiliation is implied.
+Original amp, pedal, cabinet and circuit reference files are retained unchanged, except extraction of the input gate class into its own header and removal of the loop gate test from the optional amp-path test. No original GUI or artwork is reused here.
 
-The official 125A master logo geometry is held in
-`challanger2000/125A-Branding/125A_Logo_Master_FINAL.svg`. The final 125A
-hardware appearance, master-logo embedding, end-user screenshots and release
-branding require a separate visual review.
+5150, 6505, Peavey, EVH, Precision Drive, Ibanez and TS9 are trademarks of their respective owners; the project is not affiliated with or endorsed by them.
