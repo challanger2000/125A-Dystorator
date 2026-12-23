@@ -71,6 +71,7 @@ int main(int argc,char** argv)
         check(p.isBusesLayoutSupported(layout(false,false))&&p.isBusesLayoutSupported(layout(false,true))
               &&p.isBusesLayoutSupported(layout(true,true))&&!p.isBusesLayoutSupported(layout(true,false)),"mono-to-mono, mono-to-stereo, stereo-to-stereo supported");
         check(p.requestedEconomy()&&!p.requestedStereo(),"new instances default to economy 4x and mono");
+        p.requestOversampling(1);check(p.requestedOversampling()==4,"rejected 1x is not selectable in processor");
         p.requestEconomy(false);
         p.prepareToPlay(fs,block);
         vamp::AmpSim original; original.prepare(fs,block);
@@ -241,12 +242,11 @@ int main(int argc,char** argv)
     }
     {
         // Check every selectable quality and both processing modes, plus persisted state.
-        for(int cap:{1,2,4,8})
+        for(int cap:{2,4,8})
         {
             Processor p;check(p.setBusesLayout(layout(true,true)),"quality test stereo layout accepted");
             p.requestOversampling(cap);p.requestStereo(true);p.prepareToPlay(fs,block);
             check(p.activeFactor()==cap&&p.activeAmpCount()==2&&!p.qualityPending()&&!p.stereoPending(),"requested factor and stereo applied at 44.1 kHz");
-            check(cap!=1||p.getLatencySamples()==0,"off / 1x imposes no oversampling latency");
             Processor l,r;for(auto* mono:{&l,&r}) {mono->requestOversampling(cap);mono->prepareToPlay(fs,block);}
             check(l.getLatencySamples()==p.getLatencySamples()&&r.getLatencySamples()==p.getLatencySamples(),"mono and stereo report equal latency at selected factor");
             juce::AudioBuffer<float> b(2,block),left(1,block),right(1,block);double cpu=0.,monoCpu=0.,energy=0.,diff=0.;bool good=true,exact=true;
@@ -269,7 +269,7 @@ int main(int argc,char** argv)
             std::printf("%dx workload CPU: stereo %.3f%%, mono %.3f%% one logical core\n",cap,100*cpu/(96*block/fs),100*monoCpu/(96*block/fs));
             juce::MemoryBlock state;p.getStateInformation(state);Processor restored;restored.setStateInformation(state.getData(),int(state.getSize()));
             check(restored.requestedStereo()&&restored.requestedOversampling()==cap,"mode and oversampling cap recall");
-            p.requestOversampling(cap==8?1:8);check(p.qualityPending()&&p.activeFactor()==cap,"quality change remains preparation-only");
+            p.requestOversampling(cap==8?2:8);check(p.qualityPending()&&p.activeFactor()==cap,"quality change remains preparation-only");
         }
     }
     {

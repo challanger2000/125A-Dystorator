@@ -9,11 +9,11 @@ See CPU-COMPARE.txt for the reference comparison and HOST-TEST.txt for real ster
    C:\Program Files\Common Files\VST3
 2. Rescan VST3 in the DAW. Insert on a mono guitar track first.
 3. Default: RED channel, MONO, Economy 4x at 44.1 kHz, built-in cabinet.
-4. QUALITY: Off = 1x, Draft = 2x, Economy = 4x, Reference = 8x at 44.1 kHz.
-   1x/2x are preview modes: more audible aliasing and possible tone deviation.
+4. QUALITY: Draft = 2x, Economy = 4x, Reference = 8x at 44.1 kHz.
+   2x is a preview mode: more audible aliasing and possible tone deviation.
+   1x was rejected after testing and is not available.
    Use Reference for original fidelity/final export. The actual maximum rate
-   follows the original policy at higher sample rates; at low host rates the
-   minimum circuit rate is 44.1 kHz. Quality AND MONO/STEREO are applied on host
+   follows the original policy at higher sample rates. Quality AND MONO/STEREO are applied on host
    preparation only. Save/reopen project or reactivate the audio engine. The
    Active status shows factor and M/S; "Reactivate" means a pending request.
    "Idle" means all active amp circuits are sleeping. No expensive setup in callback.

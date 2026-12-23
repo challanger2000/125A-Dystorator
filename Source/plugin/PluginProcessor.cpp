@@ -354,7 +354,7 @@ void Processor::setStateInformation(const void* data,int bytes)
     else ir={};
     const int oldCap=static_cast<bool>(tree.getProperty("economy",true))?4:8;
     const int cap=static_cast<int>(tree.getProperty("oversamplingCap",oldCap));
-    requestOversampling(cap==1||cap==2||cap==4||cap==8?cap:oldCap);
+    requestOversampling(cap==1?2:(cap==2||cap==4||cap==8?cap:oldCap)); // migrate rejected 1x experimental choice
     requestStereo(static_cast<bool>(tree.getProperty("stereo",false)));
     tree.removeProperty("irName",nullptr);
     tree.removeProperty("irRate",nullptr);

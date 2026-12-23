@@ -4,10 +4,10 @@
 int main()
 {
     using namespace vamp;
-    struct Case { double rate; int reference, economy, low, off; };
+    struct Case { double rate; int reference, economy, low; };
     const Case cases[] = {
-        {22050,8,4,2,2}, {32000,8,4,2,2}, {44100,8,4,2,1}, {48000,8,4,2,1},
-        {88200,4,4,2,1}, {96000,4,4,2,1}, {176400,2,2,2,1}, {192000,2,2,2,1}
+        {22050,8,4,2}, {32000,8,4,2}, {44100,8,4,2}, {48000,8,4,2},
+        {88200,4,4,2}, {96000,4,4,2}, {176400,2,2,2}, {192000,2,2,2}
     };
     for (const auto& c: cases)
     {
@@ -15,10 +15,9 @@ int main()
         int economy = 1 << ampOversamplingStages(c.rate, AmpQuality::Economy);
         int explicitReference = 1 << ampOversamplingStages(c.rate, AmpQuality::Reference);
         int low = 1 << ampOversamplingStages(c.rate, AmpQuality::Low);
-        int off = 1 << ampOversamplingStages(c.rate, AmpQuality::Off);
-        if(reference != c.reference || economy != c.economy || explicitReference != reference || low!=c.low || off!=c.off)
+        if(reference != c.reference || economy != c.economy || explicitReference != reference || low!=c.low)
             return 1;
-        std::printf("%.0f Hz reference %dx economy %dx low %dx off %dx\n", c.rate, reference, economy, low, off);
+        std::printf("%.0f Hz reference %dx economy %dx low %dx\n", c.rate, reference, economy, low);
     }
     return 0;
 }

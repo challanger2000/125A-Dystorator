@@ -41,7 +41,7 @@ public:
     juce::AudioProcessorValueTreeState parameters;
     // User choice, NOT an automatable parameter. Applying takes place on the
     // next host activation so settling and latency changes stay off audio.
-    void requestOversampling(int cap) noexcept { if(cap==1||cap==2||cap==4||cap==8) qualityCap.store(cap); }
+    void requestOversampling(int cap) noexcept { if(cap==2||cap==4||cap==8) qualityCap.store(cap); }
     int requestedOversampling() const noexcept { return qualityCap.load(); }
     void requestEconomy(bool b) noexcept { requestOversampling(b?4:8); }
     bool requestedEconomy() const noexcept { return requestedOversampling()==4; }

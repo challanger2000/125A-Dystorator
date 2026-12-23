@@ -69,7 +69,7 @@ Editor::Editor(Processor& p):AudioProcessorEditor(p),processor(p)
     addChoice(ids::channel,{"Clean","Blue","Red"});
     addChoice(ids::tubeSet,{"Stock tubes","Tube set A","Tube set B","Tube set C","Tube set D","Tube set E"});
     addChoice(ids::boostModel,{"Precision Drive","TS9"});
-    quality.addItem("Off (1x)",1);quality.addItem("Draft 2x",2);quality.addItem("Economy 4x",4);quality.addItem("Reference 8x",8);
+    quality.addItem("Draft 2x",2);quality.addItem("Economy 4x",4);quality.addItem("Reference 8x",8);
     quality.setSelectedId(processor.requestedOversampling(),juce::dontSendNotification);
     quality.onChange=[this]{processor.requestOversampling(quality.getSelectedId());timerCallback();};
     quality.setTooltip("Maximum oversampling. Low settings are for drafting; Reference preserves the original rate. Reactivate the plugin to apply.");

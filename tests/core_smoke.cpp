@@ -12,7 +12,7 @@ int main()
 {
     // Native core-only test: not a JUCE/VST3 or in-DAW performance measurement.
     int passed = 0;
-    for (int factor : { 1, 2, 4, 8 })
+    for (int factor : { 2, 4, 8 })
     for (int channel : { Preamp5150::Clean, Preamp5150::Blue, Preamp5150::Red })
     {
         const double fs = 44100.0 * factor;
@@ -84,6 +84,6 @@ int main()
         if(!(a>0&&std::isfinite(a)&&std::abs(b/a-4.0)<1e-6))return 8;
         std::puts("PASS built-in cab and IR level match"); ++passed;
     }
-    std::printf("Core smoke: %d/15 PASS\n",passed);
-    return passed==15?0:9;
+    std::printf("Core smoke: %d/12 PASS\n",passed);
+    return passed==12?0:9;
 }
