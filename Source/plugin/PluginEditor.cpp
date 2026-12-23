@@ -69,10 +69,15 @@ Editor::Editor(Processor& p):AudioProcessorEditor(p),processor(p)
     addChoice(ids::channel,{"Clean","Blue","Red"});
     addChoice(ids::tubeSet,{"Stock tubes","Tube set A","Tube set B","Tube set C","Tube set D","Tube set E"});
     addChoice(ids::boostModel,{"Precision Drive","TS9"});
-    quality.addItem("Reference",1);quality.addItem("Economy",2);
-    quality.setSelectedId(processor.requestedEconomy()?2:1,juce::dontSendNotification);
-    quality.onChange=[this]{processor.requestEconomy(quality.getSelectedId()==2);timerCallback();};
-    quality.setTooltip("Reference: original oversampling. Economy: up to 4x. Save and reopen the project or reactivate the plugin to apply.");
+    quality.addItem("Off (1x)",1);quality.addItem("Draft 2x",2);quality.addItem("Economy 4x",4);quality.addItem("Reference 8x",8);
+    quality.setSelectedId(processor.requestedOversampling(),juce::dontSendNotification);
+    quality.onChange=[this]{processor.requestOversampling(quality.getSelectedId());timerCallback();};
+    quality.setTooltip("Maximum oversampling. Low settings are for drafting; Reference preserves the original rate. Reactivate the plugin to apply.");
+    addAndMakeVisible(mono);addAndMakeVisible(stereo);
+    mono.onClick=[this]{processor.requestStereo(false);timerCallback();};
+    stereo.onClick=[this]{processor.requestStereo(true);timerCallback();};
+    mono.setTooltip("One amp; averages L/R on a stereo input bus. Reactivate to apply.");
+    stereo.setTooltip("Independent left/right amps on a stereo input bus. Reactivate to apply.");
     addAndMakeVisible(quality);
     for(auto* l:{&qualityStatus,&irLabel,&errorLabel}) {labelStyle(*l,text);addAndMakeVisible(*l);}
     irLabel.setJustificationType(juce::Justification::centredLeft);
@@ -118,7 +123,8 @@ void Editor::placeDial(int k,juce::Rectangle<int> r)
 }
 void Editor::resized()
 {
-    quality.setBounds(698,19,126,30);qualityStatus.setBounds(827,12,107,48);
+    mono.setBounds(451,19,76,30);stereo.setBounds(531,19,76,30);
+    quality.setBounds(698,19,126,30);qualityStatus.setBounds(827,8,107,56);
     choices[0]->box.setBounds(34,107,116,29);choices[1]->box.setBounds(160,107,128,29);
     switches[0]->button.setBounds(306,107,88,29);switches[1]->button.setBounds(397,107,94,29);
     switches[2]->button.setBounds(494,107,116,29);
@@ -164,20 +170,25 @@ void Editor::paint(juce::Graphics& g)
     panel({18,290,244,170},"INPUT / GATE");panel({267,290,317,170},"OVERDRIVE");panel({589,290,343,170},"CABINET / OUTPUT");
     g.setColour(trim);g.drawVerticalLine(822,319.f,447.f);
     meter(g,{24,463,230,21},inputLevel,"IN");meter(g,{696,463,230,21},outputLevel,"OUT");
-    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.2  |  Development build",320,464,310,20,juce::Justification::centred);
+    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.3  |  Development build",320,464,310,20,juce::Justification::centred);
 }
 void Editor::timerCallback()
 {
     inputLevel=std::max(processor.takeInputPeak(),inputLevel*.83f);
     outputLevel=std::max(processor.takeOutputPeak(),outputLevel*.83f);
-    const auto desired=processor.requestedEconomy()?2:1;
+    const auto desired=processor.requestedOversampling();
+    mono.setToggleState(!processor.requestedStereo(),juce::dontSendNotification);
+    stereo.setToggleState(processor.requestedStereo(),juce::dontSendNotification);
     if(quality.getSelectedId()!=desired)quality.setSelectedId(desired,juce::dontSendNotification);
     const int applied=processor.activeFactor();
     auto status=applied>0?"Active "+juce::String(applied)+"x":juce::String("Inactive");
-    if(processor.qualityPending())status+="\nReactivate";
+    const bool pending=processor.qualityPending()||processor.stereoPending();
+    if(applied>0) status+=processor.stereoIsActive()?" S":" M";
+    if(pending)status+="\nReactivate";
     else if(processor.isAmpIdle())status+="\nIdle";
+    else if(applied>0 && processor.requestedStereo()&&!processor.stereoIsActive())status+="\nMono bus";
     qualityStatus.setText(status,juce::dontSendNotification);
-    qualityStatus.setColour(juce::Label::textColourId,processor.qualityPending()?copper:muted);
+    qualityStatus.setColour(juce::Label::textColourId,pending?copper:muted);
     irLabel.setText(processor.irName(),juce::dontSendNotification);
     repaint();
 }

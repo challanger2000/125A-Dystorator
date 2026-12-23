@@ -69,8 +69,8 @@ int main(int argc,char** argv)
         Processor p;
         check(p.getParameters().size()==25,"exactly 25 retained host parameters");
         check(p.isBusesLayoutSupported(layout(false,false))&&p.isBusesLayoutSupported(layout(false,true))
-              &&p.isBusesLayoutSupported(layout(true,true))&&!p.isBusesLayoutSupported(layout(true,false)),"bus policy mono amp on mono or stereo bus");
-        check(p.requestedEconomy(),"new instances default to economy");
+              &&p.isBusesLayoutSupported(layout(true,true))&&!p.isBusesLayoutSupported(layout(true,false)),"mono-to-mono, mono-to-stereo, stereo-to-stereo supported");
+        check(p.requestedEconomy()&&!p.requestedStereo(),"new instances default to economy 4x and mono");
         p.requestEconomy(false);
         p.prepareToPlay(fs,block);
         vamp::AmpSim original; original.prepare(fs,block);
@@ -81,7 +81,7 @@ int main(int argc,char** argv)
         juce::dsp::Gain<float> refInput, refOutput;
         refInput.prepare({fs,block,1});refOutput.prepare({fs,block,1});
         refInput.setRampDurationSeconds(.05);refOutput.setRampDurationSeconds(.05);
-        check(p.activeFactor()==8&&p.getLatencySamples()==original.getLatencySamples(),"8x reference and reported amp latency");
+        check(p.activeFactor()==8&&p.activeAmpCount()==1&&p.getLatencySamples()==original.getLatencySamples(),"8x reference and reported amp latency");
         juce::AudioBuffer<float> b(1,block), ref(1,block);
         double square=0, signal=0, time=0;
         for(int off=0;off<8192;off+=block)
@@ -162,7 +162,8 @@ int main(int argc,char** argv)
     }
     {
         Processor p;check(p.setBusesLayout(layout(false,true)),"mono-to-stereo layout accepted");
-        p.requestEconomy(true);p.prepareToPlay(fs,block);
+        p.requestEconomy(true);p.requestStereo(true);p.prepareToPlay(fs,block);
+        check(p.activeAmpCount()==1&&!p.stereoIsActive()&&!p.stereoPending(),"stereo request on mono input still processes one amp");
         juce::AudioBuffer<float> b(2,block);
         bool duplicate=true;
         for(int i=0;i<16;++i)
@@ -170,23 +171,48 @@ int main(int argc,char** argv)
         check(duplicate&&finite(b),"one amp, identical mono-to-stereo output");
     }
     {
-        Processor p;check(p.setBusesLayout(layout(true,true)),"stereo-to-stereo layout accepted");
+        Processor p;check(p.setBusesLayout(layout(true,true)),"stereo bus layout accepted");
         Processor mono;p.prepareToPlay(fs,block);mono.prepareToPlay(fs,block);
-        check(p.activeFactor()==4&&mono.activeFactor()==4,"economy is active by default, both layouts");
+        check(p.activeFactor()==4&&p.activeAmpCount()==1&&!p.stereoIsActive(),"default stereo bus uses one economy mono amp");
         juce::AudioBuffer<float> b(2,block), m(1,block);
-        bool duplicate=true;double stereoTime=0.,monoTime=0.;
+        bool duplicate=true; double downmixEnergy=0.;
+        for(int i=0;i<64;++i)
+        {
+            input(b,i*block,true);
+            for(int j=0;j<block;++j) m.setSample(0,j,.5f*b.getSample(0,j)+.5f*b.getSample(1,j));
+            p.processBlock(b,midi);mono.processBlock(m,midi);
+            for(int j=0;j<block;++j) {duplicate &= b.getSample(0,j)==m.getSample(0,j)&&b.getSample(1,j)==m.getSample(0,j); downmixEnergy+=double(m.getSample(0,j))*m.getSample(0,j);}
+        }
+        check(finite(b)&&duplicate&&downmixEnergy>1e-6,"mono mode averages both input channels and duplicates one amp result exactly");
+        p.requestStereo(true);
+        check(p.stereoPending()&&p.activeAmpCount()==1,"stereo request does not allocate or prepare in callback");
+        p.releaseResources();p.prepareToPlay(fs,block);
+        check(!p.stereoPending()&&p.activeAmpCount()==2&&p.stereoIsActive(),"reactivation applies true stereo");
+        Processor l,r;l.prepareToPlay(fs,block);r.prepareToPlay(fs,block);
+        juce::AudioBuffer<float> left(1,block), right(1,block);
+        bool exact=true;double stereoTime=0.,monoTime=0.,difference=0.,leftSq=0.,rightSq=0.;
+        // Both independently played lanes must match standalone mono amps.
         for(int i=0;i<128;++i)
         {
-            input(b,i*block,true);m.copyFrom(0,0,b,0,0,block);
+            if(i==32)for(auto* x:{&p,&l,&r}) {set(*x,ids::bass,7.f);set(*x,ids::boostOn,1);}
+            if(i==80)for(auto* x:{&p,&l,&r}) set(*x,ids::channel,1);
+            input(b,i*block,true);left.copyFrom(0,0,b,0,0,block);right.copyFrom(0,0,b,1,0,block);
             auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
             stereoTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
-            t=std::chrono::steady_clock::now();mono.processBlock(m,midi);
+            t=std::chrono::steady_clock::now();l.processBlock(left,midi);
             monoTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
-            for(int j=0;j<block;++j)duplicate &= b.getSample(0,j)==m.getSample(0,j)&&b.getSample(1,j)==m.getSample(0,j);
+            r.processBlock(right,midi);
+            for(int j=0;j<block;++j)
+            {
+                const float a=left.getSample(0,j),z=right.getSample(0,j);
+                exact &= b.getSample(0,j)==a&&b.getSample(1,j)==z;
+                difference+=double(a-z)*(a-z);leftSq+=double(a)*a;rightSq+=double(z)*z;
+            }
         }
-        std::printf("4x active CPU: stereo bus %.3f%%, mono bus %.3f%% one logical core\n",
-            100*stereoTime/(128*block/fs),100*monoTime/(128*block/fs));
-        check(finite(b)&&duplicate,"stereo host bus uses one amp, exactly matches mono (left input)");
+        std::printf("4x active CPU: stereo %.3f%%, mono %.3f%% one logical core\n",100*stereoTime/(128*block/fs),100*monoTime/(128*block/fs));
+        check(finite(b)&&exact&&difference>1e-6&&leftSq>1e-6&&rightSq>1e-6,"true stereo sample-identical to two independent mono amps, including control changes");
+        // Restore default amp controls before comparing idle/wake results.
+        set(p,ids::bass,5.f);set(p,ids::boostOn,0);set(p,ids::channel,2);
         double idleTime=0;int idleBlocks=0;
         for(int off=0;off<4*fs;off+=block)
         {
@@ -194,36 +220,74 @@ int main(int argc,char** argv)
             if(off>3*fs){idleTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++idleBlocks;}
         }
         std::printf("4x stereo bus idle CPU %.5f%% one logical core\n",100*idleTime/(idleBlocks*block/fs));
-        const float leftPeak=b.getMagnitude(0,0,block),rightPeak=b.getMagnitude(1,0,block);
-        std::printf("4x idle state %d, output peaks %.9g %.9g FS\n",int(p.isAmpIdle()),leftPeak,rightPeak);
-        check(p.isAmpIdle()&&leftPeak<1e-5f&&rightPeak<1e-5f,"4x stereo bus sleeps after silent tail");
-        check(idleTime/(idleBlocks*block)<(stereoTime/(128*block))*.25,"4x idle markedly faster than active");
-        input(b,0,true);p.processBlock(b,midi);
-        check(!p.isAmpIdle()&&finite(b),"nonzero input wakes immediately");
+        check(p.isAmpIdle()&&b.getMagnitude(0,0,block)<1e-5f&&b.getMagnitude(1,0,block)<1e-5f,"4x true stereo both lanes sleep after silent tail");
+        check(idleTime/(idleBlocks*block)<(stereoTime/(128*block))*.25,"4x stereo idle markedly faster than active");
+        // Only one lane wakes; the shared idle indicator must reflect ANY active lane.
+        input(b,0,true);b.clear(1,0,block);p.processBlock(b,midi);
+        check(!p.isAmpIdle()&&finite(b)&&b.getMagnitude(1,0,block)<1e-5f,"left-only input wakes left amp without false global idle");
         for(int off=0;off<3*fs;off+=block){b.clear();p.processBlock(b,midi);}
-        check(p.isAmpIdle(),"returns to idle after second silent tail");
+        check(p.isAmpIdle(),"both lanes return to idle after second silent tail");
+        input(b,0,true);b.clear(0,0,block);p.processBlock(b,midi);
+        check(!p.isAmpIdle()&&finite(b)&&b.getMagnitude(0,0,block)<1e-5f,"right-only input wakes right amp independently");
+        for(int off=0;off<3*fs;off+=block){b.clear();p.processBlock(b,midi);}
+        check(p.isAmpIdle(),"both lanes return to idle after right-only signal");
         set(p,ids::ampGain,5.f);b.clear();p.processBlock(b,midi);
-        check(!p.isAmpIdle(),"tone automation wakes idle circuit");
+        check(!p.isAmpIdle(),"tone automation wakes idle circuits");
         set(p,ids::ampNoise,1);b.clear();p.processBlock(b,midi);
         check(!p.isAmpIdle()&&finite(b),"requested circuit noise disables idle");
-
+        p.requestStereo(false);check(p.stereoPending(),"mono request is pending until reactivation");
+        p.releaseResources();p.prepareToPlay(fs,block);
+        check(!p.stereoPending()&&p.activeAmpCount()==1,"reactivation returns to one amp");
+    }
+    {
+        // Check every selectable quality and both processing modes, plus persisted state.
+        for(int cap:{1,2,4,8})
+        {
+            Processor p;check(p.setBusesLayout(layout(true,true)),"quality test stereo layout accepted");
+            p.requestOversampling(cap);p.requestStereo(true);p.prepareToPlay(fs,block);
+            check(p.activeFactor()==cap&&p.activeAmpCount()==2&&!p.qualityPending()&&!p.stereoPending(),"requested factor and stereo applied at 44.1 kHz");
+            check(cap!=1||p.getLatencySamples()==0,"off / 1x imposes no oversampling latency");
+            Processor l,r;for(auto* mono:{&l,&r}) {mono->requestOversampling(cap);mono->prepareToPlay(fs,block);}
+            check(l.getLatencySamples()==p.getLatencySamples()&&r.getLatencySamples()==p.getLatencySamples(),"mono and stereo report equal latency at selected factor");
+            juce::AudioBuffer<float> b(2,block),left(1,block),right(1,block);double cpu=0.,monoCpu=0.,energy=0.,diff=0.;bool good=true,exact=true;
+            // Fixed RED, then Blue/Clean, boosts, large/exceptional input in both lanes.
+            for(int i=0;i<96;++i)
+            {
+                if(i==32)for(auto* x:{&p,&l,&r}) set(*x,ids::channel,1);
+                if(i==64)for(auto* x:{&p,&l,&r}){set(*x,ids::channel,0);set(*x,ids::boostOn,1);}
+                input(b,i*block,true);
+                if(i==48){b.setSample(0,0,std::numeric_limits<float>::quiet_NaN());b.setSample(1,0,std::numeric_limits<float>::infinity());}
+                left.copyFrom(0,0,b,0,0,block);right.copyFrom(0,0,b,1,0,block);
+                auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
+                cpu+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+                t=std::chrono::steady_clock::now();l.processBlock(left,midi);
+                monoCpu+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();r.processBlock(right,midi);
+                good &= finite(b)&&b.getMagnitude(0,block)<100.f;
+                for(int j=0;j<block;++j){double a=b.getSample(0,j),z=b.getSample(1,j);energy+=a*a+z*z;diff+=(a-z)*(a-z);exact &= a==left.getSample(0,j)&&z==right.getSample(0,j);}
+            }
+            check(good&&energy>1e-6&&diff>1e-6&&exact,"quality renders finite, bounded true stereo bit-identical to two mono amps");
+            std::printf("%dx workload CPU: stereo %.3f%%, mono %.3f%% one logical core\n",cap,100*cpu/(96*block/fs),100*monoCpu/(96*block/fs));
+            juce::MemoryBlock state;p.getStateInformation(state);Processor restored;restored.setStateInformation(state.getData(),int(state.getSize()));
+            check(restored.requestedStereo()&&restored.requestedOversampling()==cap,"mode and oversampling cap recall");
+            p.requestOversampling(cap==8?1:8);check(p.qualityPending()&&p.activeFactor()==cap,"quality change remains preparation-only");
+        }
     }
     {
         const auto wav=testWav();juce::String err;
-        Processor a;a.requestEconomy(true);
+        Processor a;a.requestEconomy(true);a.requestStereo(true);check(a.setBusesLayout(layout(true,true)),"external IR test uses stereo bus");
         check(a.loadIR(wav,err),"valid external cabinet loads");
         juce::MemoryBlock state;a.getStateInformation(state);
         check(wav.deleteFile(),"original IR file removed");
-        Processor b;b.setStateInformation(state.getData(),static_cast<int>(state.getSize()));
+        Processor b;check(b.setBusesLayout(layout(true,true)),"restored external IR stereo layout");b.setStateInformation(state.getData(),static_cast<int>(state.getSize()));
         check(a.irName()==b.irName()&&b.irName()!="Built-in 4x12","embedded IR restores without original file");
         a.prepareToPlay(fs,block);b.prepareToPlay(fs,block);
-        juce::AudioBuffer<float> x(1,block),y(1,block);
+        juce::AudioBuffer<float> x(2,block),y(2,block);
         bool same=true;
-        for(int i=0;i<64;++i){input(x,i*block);y.copyFrom(0,0,x,0,0,block);a.processBlock(x,midi);b.processBlock(y,midi);same&=equal(x,y);}
-        check(same&&finite(x)&&x.getMagnitude(0,block)>0.f,"restored IR audio bit-identical");
+        for(int i=0;i<64;++i){input(x,i*block,true);y.copyFrom(0,0,x,0,0,block);y.copyFrom(1,0,x,1,0,block);a.processBlock(x,midi);b.processBlock(y,midi);same&=equal(x,y);}
+        check(same&&finite(x)&&x.getMagnitude(0,block)>0.f,"restored stereo IR audio bit-identical");
         a.clearIR();
         bool okay=true;
-        for(int i=0;i<24;++i){input(x,i*block);a.processBlock(x,midi);okay &= finite(x);}
+        for(int i=0;i<24;++i){input(x,i*block,true);a.processBlock(x,midi);okay &= finite(x);}
         check(okay&&a.irName()=="Built-in 4x12","live cabinet switch with crossfade");
         check(!a.loadIR(wav,err)&&a.irName()=="Built-in 4x12","invalid IR leaves cabinet unchanged");
     }

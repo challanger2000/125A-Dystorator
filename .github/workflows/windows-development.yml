@@ -36,11 +36,11 @@ jobs:
           if (!$exe) { throw 'Integration test executable missing' }
           & $exe.FullName "$pwd\package\GUI.png" | Tee-Object -FilePath package\HOST-TEST.txt
           if ($LASTEXITCODE -ne 0) { throw 'Integration test failed' }
-      - name: Compare DSP against v0.1.1 on this runner
+      - name: Compare DSP against v0.1.2 on this runner
         shell: pwsh
         run: |
-          $base = Join-Path $env:RUNNER_TEMP 'dystorator-011'
-          git worktree add --detach $base 503077fadabf25a69c6a16715a9610ecde5be47d
+          $base = Join-Path $env:RUNNER_TEMP 'dystorator-012'
+          git worktree add --detach $base 2379d16d075269f16cd0ae188dcd3620ecbe58fe
           if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
           cmake -S $base -B "$base/build" -A x64
           if ($LASTEXITCODE -ne 0) { throw 'Baseline configure failed' }
@@ -63,7 +63,7 @@ jobs:
           Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: 125A-Dystorator-v0.1.2-Windows-x64-DEVELOPMENT
+          name: 125A-Dystorator-v0.1.3-Windows-x64-DEVELOPMENT
           path: package/
           if-no-files-found: error
           retention-days: 7

@@ -16,7 +16,7 @@ int main(int argc,char** argv)
 {
     if(argc!=3){std::fprintf(stderr,"usage: oversampling_probe OUT_DIRECTORY FACTOR\n");return 1;}
     const int factor=std::stoi(argv[2]);
-    if(factor!=2&&factor!=4&&factor!=8&&factor!=16)return 2;
+    if(factor!=1&&factor!=2&&factor!=4&&factor!=8&&factor!=16)return 2;
     const double rate=44100.*factor;
     const int n=int(rate), preN=int(rate*.35);
     Preamp5150 pre; PowerAmp5150 pa;

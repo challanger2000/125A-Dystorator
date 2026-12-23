@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.1.2 LANGUAGES C CXX)
+project(DystoratorDSP VERSION 0.1.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -52,7 +52,7 @@ if(DYSTORATOR_VST3)
         FetchContent_MakeAvailable(JUCE)
     endif()
     juce_add_plugin(Dystorator
-        VERSION 0.1.2
+        VERSION 0.1.3
         COMPANY_NAME "125A"
         BUNDLE_ID com.challanger2000.dystorator
         PLUGIN_MANUFACTURER_CODE A125

@@ -176,11 +176,11 @@ void Processor::prepareToPlay(double fs,int maxBlock)
     const std::lock_guard<std::mutex> guard(control);
     cleanupCabinets();
     rate=fs; blockLimit=std::max(1,maxBlock);
-    // Djenty Donkey processes guitar as mono (first input channel) and
-    // duplicates its result. A stereo DAW bus must NOT instantiate a second amp.
-    nChannels=1;
-    const bool eco=economy.load();
-    const auto quality=eco?vamp::AmpQuality::Economy:vamp::AmpQuality::Reference;
+    inputChannels=std::clamp(getMainBusNumInputChannels(),1,2);
+    const bool wantStereo=stereo.load();
+    nChannels=wantStereo && inputChannels==2 ? 2 : 1;
+    const int cap=qualityCap.load();
+    const auto quality=static_cast<vamp::AmpQuality>(cap);
     for(int c=0;c<2;++c)
     {
         channels[c].reset();
@@ -189,14 +189,15 @@ void Processor::prepareToPlay(double fs,int maxBlock)
     active=new Cabinet(desiredIR,rate,blockLimit,nChannels);
     cabScratch.setSize(nChannels,blockLimit);
     fadeSamples=std::max(1,juce::roundToInt(.015*rate)); fadePos=0;
-    activeEco.store(eco); factor.store(channels[0]->amp.getOversamplingFactor());
+    appliedCap.store(cap); activeStereoRequest.store(wantStereo);
+    channelCount.store(nChannels); factor.store(channels[0]->amp.getOversamplingFactor());
     setLatencySamples(channels[0]->amp.getLatencySamples()); // zero-latency convolution
     inputPeak=0.f; outputPeak=0.f; ampIdle.store(false);
 }
 void Processor::releaseResources()
 {
     const std::lock_guard<std::mutex> guard(control);
-    blockLimit=0; factor.store(0); ampIdle.store(false);
+    blockLimit=0; factor.store(0); channelCount.store(0); ampIdle.store(false);
     cleanupCabinets();
     for(auto& c:channels) c.reset();
     cabScratch.setSize(0,0);
@@ -213,8 +214,8 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
     midi.clear();
     if(blockLimit<=0 || !active) { b.clear(); return; }
     const int length=b.getNumSamples(), outs=std::min(b.getNumChannels(),getTotalNumOutputChannels());
-    const int ins=std::min(nChannels,b.getNumChannels());
-    if(ins<1 || outs<1) { b.clear(); return; }
+    const int ins=nChannels;
+    if(ins<1 || outs<1 || b.getNumChannels()<inputChannels || b.getNumChannels()<ins) { b.clear(); return; }
     auto v=[](std::atomic<float>* f){return f->load(std::memory_order_relaxed);};
     vamp::AmpSim::Settings s;
     s.channel=juce::roundToInt(v(p.channel)); s.bright=v(p.bright)>.5f; s.crunch=v(p.crunch)>.5f; s.noise=v(p.noise)>.5f;
@@ -229,13 +230,27 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
     for(int start=0;start<length;start+=blockLimit)
     {
         const int n=std::min(blockLimit,length-start);
+        if(ins==1 && inputChannels==2)
+        {
+            // Averaging preserves the level of identical L/R and lets both
+            // input channels contribute to the mono circuit. A bad sample on
+            // either lane must not poison the valid lane.
+            auto* l=b.getWritePointer(0,start); const auto* r=b.getReadPointer(1,start);
+            for(int i=0;i<n;++i)
+            {
+                const float a=std::isfinite(l[i])?std::clamp(l[i],-1000.f,1000.f):0.f;
+                const float z=std::isfinite(r[i])?std::clamp(r[i],-1000.f,1000.f):0.f;
+                l[i]=.5f*a+.5f*z;
+            }
+        }
+        bool allSleeping=true;
         for(int c=0;c<ins;++c)
         {
             auto* x=b.getWritePointer(c,start); auto& chain=*channels[c];
             chain.pre(x,n,inDb,gateOn,threshold,release);
             peak(inputPeak,x,n);
             chain.processAmp(x,n,s);
-            ampIdle.store(chain.idle.isSleeping(),std::memory_order_relaxed);
+            allSleeping &= chain.idle.isSleeping();
             if(cabOn)
             {
                 if(outgoing)
@@ -255,6 +270,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
             chain.post(x,n,outDb);
             peak(outputPeak,x,n);
         }
+        ampIdle.store(allSleeping,std::memory_order_relaxed);
         if(outgoing && (fadePos+=n)>=fadeSamples) { retire(outgoing); outgoing=nullptr; }
         if(ins==1 && outs==2) b.copyFrom(1,start,b,0,start,n);
         for(int c=outs;c<b.getNumChannels();++c) b.clear(c,start,n);
@@ -298,7 +314,9 @@ juce::String Processor::irName() const
 void Processor::getStateInformation(juce::MemoryBlock& dst)
 {
     auto tree=parameters.copyState();
-    tree.setProperty("economy",economy.load(),nullptr);
+    tree.setProperty("oversamplingCap",qualityCap.load(),nullptr);
+    tree.setProperty("stereo",stereo.load(),nullptr);
+    tree.setProperty("economy",qualityCap.load()!=8,nullptr); // old-build compatibility
     {
         const std::lock_guard<std::mutex> guard(control);
         tree.setProperty("irName",desiredIR.name,nullptr);
@@ -334,11 +352,16 @@ void Processor::setStateInformation(const void* data,int bytes)
         else if(ir.name.isEmpty())ir.name="Embedded IR";
     }
     else ir={};
-    economy.store(static_cast<bool>(tree.getProperty("economy",true)));
+    const int oldCap=static_cast<bool>(tree.getProperty("economy",true))?4:8;
+    const int cap=static_cast<int>(tree.getProperty("oversamplingCap",oldCap));
+    requestOversampling(cap==1||cap==2||cap==4||cap==8?cap:oldCap);
+    requestStereo(static_cast<bool>(tree.getProperty("stereo",false)));
     tree.removeProperty("irName",nullptr);
     tree.removeProperty("irRate",nullptr);
     tree.removeProperty("irData",nullptr);
     tree.removeProperty("economy",nullptr);
+    tree.removeProperty("oversamplingCap",nullptr);
+    tree.removeProperty("stereo",nullptr);
     parameters.replaceState(tree);
     publishIR(std::move(ir));
 }

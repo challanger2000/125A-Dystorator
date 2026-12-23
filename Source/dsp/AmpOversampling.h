@@ -2,9 +2,9 @@
 
 namespace vamp
 {
-// Reference preserves the original automatic minimum circuit rate.
-// Economy caps the original policy at 4x; it is deliberately opt-in.
-enum class AmpQuality { Reference, Economy };
+// All selections cap the original reference rate policy; no change to the
+// circuit model. The numeric values are also the persisted maximum factors.
+enum class AmpQuality { Off = 1, Low = 2, Economy = 4, Reference = 8 };
 
 constexpr int ampOversamplingStages(double sampleRate, AmpQuality quality = AmpQuality::Reference) noexcept
 {
@@ -12,8 +12,9 @@ constexpr int ampOversamplingStages(double sampleRate, AmpQuality quality = AmpQ
     int stages = 1;
     while (sampleRate * (1 << stages) < minReferenceRate && stages < 3)
         ++stages;
-    if (quality == AmpQuality::Economy && stages > 2)
-        stages = 2;
+    const int cap = static_cast<int>(quality);
+    // Never request a lower circuit rate than 44.1 kHz on a low-rate host.
+    while (stages > 0 && (1 << stages) > cap && sampleRate * (1 << (stages - 1)) >= 44100.0) --stages;
     return stages;
 }
 }

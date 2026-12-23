@@ -42,9 +42,13 @@ public:
     {
         const int stages = ampOversamplingStages (sampleRate, quality);
         oversamplingFactor = 1 << stages;
-        oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
-            1, (size_t) stages, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
-        oversampler->initProcessing ((size_t) maxBlock);
+        oversampler.reset();
+        if (stages > 0)
+        {
+            oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
+                1, (size_t) stages, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
+            oversampler->initProcessing ((size_t) maxBlock);
+        }
         osRate = sampleRate * oversamplingFactor;
 
         drive.prepare (osRate);
@@ -72,7 +76,7 @@ public:
         power.endSupplySettle();
         volume.reset (osRate, 0.03);
         dcBlock.reset();
-        oversampler->reset();
+        if (oversampler) oversampler->reset();
         knobsSet = false;
         firstBlock = true;
         firstModel = true;
@@ -135,7 +139,7 @@ public:
 
         float* chans[] = { data };
         juce::dsp::AudioBlock<float> block (chans, 1, (size_t) numSamples);
-        auto up = oversampler->processSamplesUp (block);
+        auto up = oversampler ? oversampler->processSamplesUp (block) : block;
         float* x = up.getChannelPointer (0);
         const int n = (int) up.getNumSamples();
 
@@ -160,7 +164,7 @@ public:
             x[i] = dcBlock.process ((float) (v * volume.getNextValue()));
         }
 
-        oversampler->processSamplesDown (block);
+        if (oversampler) oversampler->processSamplesDown (block);
     }
 
 private:

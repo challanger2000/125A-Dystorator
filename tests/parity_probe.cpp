@@ -17,7 +17,7 @@ int main(int argc, char** argv)
 {
     if (argc != 4 && argc != 5) { std::fprintf(stderr, "usage: parity_probe OUT.raw FACTOR SCENARIO [oversampled-f64-mono.raw]\n"); return 1; }
     const int factor = std::stoi(argv[2]), scenario = std::stoi(argv[3]);
-    if ((factor != 4 && factor != 8) || scenario < 0 || scenario > 5) return 2;
+    if ((factor != 1 && factor != 2 && factor != 4 && factor != 8) || scenario < 0 || scenario > 5) return 2;
     const double fs = 44100.0 * factor;
     std::vector<double> x(size_t(fs * 0.75));
     if (argc == 5)

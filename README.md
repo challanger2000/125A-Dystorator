@@ -2,9 +2,9 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Development VST3 (0.1.2; Windows x64 only)
+## Development VST3 (0.1.3; Windows x64 only)
 
-A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, one mono amp on mono or stereo host buses, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. Economy (up to 4x) is the default from 0.1.1, with the original 8x reference still selectable and applied on the next host preparation (not during audio processing). Stereo input uses the first channel and duplicates output, matching the original plugin. On literal zero input the nonlinear circuit sleeps after two seconds and a sufficiently quiet amp tail; the cabinet continues to run.
+A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. The MONO/STEREO buttons are persisted preparation-time choices. Mono uses one amp, averaging stereo input and duplicating it to a stereo output; Stereo independently processes L and R on a stereo input/output layout, matching two mono amps. A mono-input layout always uses one amp. Select Off (1x), Draft 2x, Economy 4x (default) or Reference 8x (original rate policy) as the maximum oversampling factor; actual factor follows host sample rate. Both choices apply on the next host preparation, never in the audio callback. 1x and 2x trade fidelity for CPU and are intended only for work-in-progress listening. On literal zero input each nonlinear circuit sleeps independently after two seconds and a sufficiently quiet amp tail; the cabinet continues to run.
 
 The original component equations and PCM processing are unchanged from 0.0.3. Removed stages (multiband loop gate, transpose, 1176, 10-band EQ, phaser, delay, reverb) are not present. VST3 wrapper and distinct GUI are development-only; no Studio One validation or release claim.
 
@@ -31,4 +31,6 @@ The original amp and other component models are the basis of this development. T
 
 5150, 6505, Peavey, EVH, Precision Drive, Ibanez and TS9 are trademarks of their respective owners; the project is not affiliated with or endorsed by them.
 
-Further circuit kernel optimization (v0.1.2): [CPU-KERNELS-20261223.md](docs/CPU-KERNELS-20261223.md).
+Previous circuit kernel optimization (v0.1.2): [CPU-KERNELS-20261223.md](docs/CPU-KERNELS-20261223.md).
+
+Stereo routing and selectable preview quality (v0.1.3): [STEREO-QUALITY-20261223.md](docs/STEREO-QUALITY-20261223.md).

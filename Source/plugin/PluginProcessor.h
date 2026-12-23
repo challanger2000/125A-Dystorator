@@ -41,11 +41,18 @@ public:
     juce::AudioProcessorValueTreeState parameters;
     // User choice, NOT an automatable parameter. Applying takes place on the
     // next host activation so settling and latency changes stay off audio.
-    void requestEconomy(bool b) noexcept { economy.store(b); }
-    bool requestedEconomy() const noexcept { return economy.load(); }
+    void requestOversampling(int cap) noexcept { if(cap==1||cap==2||cap==4||cap==8) qualityCap.store(cap); }
+    int requestedOversampling() const noexcept { return qualityCap.load(); }
+    void requestEconomy(bool b) noexcept { requestOversampling(b?4:8); }
+    bool requestedEconomy() const noexcept { return requestedOversampling()==4; }
+    void requestStereo(bool b) noexcept { stereo.store(b); }
+    bool requestedStereo() const noexcept { return stereo.load(); }
+    bool stereoIsActive() const noexcept { return channelCount.load()==2; }
+    int activeAmpCount() const noexcept { return channelCount.load(); }
+    bool stereoPending() const noexcept { return activeStereoRequest.load()!=stereo.load(); }
     int activeFactor() const noexcept { return factor.load(); }
     bool isAmpIdle() const noexcept { return ampIdle.load(); }
-    bool qualityPending() const noexcept { return activeEco.load() != economy.load(); }
+    bool qualityPending() const noexcept { return appliedCap.load()!=qualityCap.load(); }
     bool loadIR(const juce::File&, juce::String& error);
     void clearIR();
     juce::String irName() const;
@@ -90,8 +97,8 @@ private:
         Cabinet* next = nullptr;
     };
     std::array<std::unique_ptr<Channel>,2> channels;
-    std::atomic<bool> economy{true}, activeEco{true}, ampIdle{false};
-    std::atomic<int> factor{0};
+    std::atomic<bool> stereo{false}, activeStereoRequest{false}, ampIdle{false};
+    std::atomic<int> factor{0}, qualityCap{4}, appliedCap{4}, channelCount{0};
     std::atomic<double> tailSeconds{3.0};
     std::atomic<float> inputPeak{0.f}, outputPeak{0.f};
     // All IR decoding, FFT matching, construction, publication, and destruction
@@ -100,7 +107,7 @@ private:
     mutable std::mutex control;
     IR desiredIR;
     double rate = 44100.;
-    int blockLimit = 0, nChannels = 0;
+    int blockLimit = 0, nChannels = 0, inputChannels = 0;
     Cabinet* active = nullptr;
     Cabinet* outgoing = nullptr;
     std::atomic<Cabinet*> pending{nullptr}, retired{nullptr};

@@ -1,25 +1,33 @@
-125A Dystorator v0.1.2 — WINDOWS X64 DEVELOPMENT TEST
+125A Dystorator v0.1.3 — WINDOWS X64 DEVELOPMENT TEST
 ====================================================
 NOT a release. Replace the complete earlier v0.1.x bundle; the 5150 VST3 ID is unchanged.
 
-The circuit kernels were optimized without changing the model or oversampling.
-See CPU-COMPARE.txt for the same-runner reference comparison.
+The unchanged v0.1.2 5150 circuit is used for all modes.
+See CPU-COMPARE.txt for the reference comparison and HOST-TEST.txt for real stereo / quality tests.
 
 1. Copy the complete "125A Dystorator.vst3" folder into
    C:\Program Files\Common Files\VST3
 2. Rescan VST3 in the DAW. Insert on a mono guitar track first.
-3. Default: RED channel, Economy 4x at 44.1 kHz, built-in cabinet.
-4. Reference: original oversampling (8x at 44.1/48 kHz). Select it, save and
-   reopen the project or reactivate
-   the audio engine so prepareToPlay runs. Check the Active factor in the GUI. "Idle" indicates the circuit is sleeping.
-   Quality changes never perform heavy circuit setup in the audio callback.
+3. Default: RED channel, MONO, Economy 4x at 44.1 kHz, built-in cabinet.
+4. QUALITY: Off = 1x, Draft = 2x, Economy = 4x, Reference = 8x at 44.1 kHz.
+   1x/2x are preview modes: more audible aliasing and possible tone deviation.
+   Use Reference for original fidelity/final export. The actual maximum rate
+   follows the original policy at higher sample rates; at low host rates the
+   minimum circuit rate is 44.1 kHz. Quality AND MONO/STEREO are applied on host
+   preparation only. Save/reopen project or reactivate the audio engine. The
+   Active status shows factor and M/S; "Reactivate" means a pending request.
+   "Idle" means all active amp circuits are sleeping. No expensive setup in callback.
 5. Turn Cabinet off for a separate external IR loader. LOAD IR reads the
    first channel of a WAV/AIFF; built-in loudness matching is retained.
    The loaded matched IR is embedded in the DAW project state.
-6. All host layouts use one processed mono amp, as Djenty Donkey originally
-   did. Stereo input uses the left input; output is duplicated. After two
-   seconds of literal zero input and a sufficiently quiet amp tail, idle
-   suspends the expensive circuit. Noise or input/amp control changes wake it.
+6. MONO: one amp; stereo input is averaged (L+R)/2 and stereo output is duplicated.
+   This replaces v0.1.2 left-only stereo-bus routing; L-only input on a stereo bus
+   is 6 dB lower at the amp input. Use a mono host bus for one DI, or Stereo for
+   independent L/R. STEREO on a stereo bus: two independent full circuits with
+   shared controls and separate cabinet histories; on mono input it remains one
+   amp. True stereo uses more CPU. Each amp sleeps independently after two
+   seconds of literal zero input and a sufficiently quiet tail; noise or control
+   changes wake it. No circuit simplification.
 7. Removed: multiband gate, transpose, 1176, EQ, phaser, delay, reverb.
    This changes the sound of previous sessions using those stages.
 8. Test CPU and sound with a fixed DI at 44.1 kHz, same buffer size and

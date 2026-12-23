@@ -10,12 +10,13 @@ from scipy.signal import firwin, kaiserord, resample_poly
 
 BASE = 44100
 CASES = [(997,25),(2003,25),(3991,25),(4999,25),(2003,75),(4999,75)]
-FACTORS = [2,4,8,16]
+FACTORS = [1,2,4,8,16]
 
 def filtered(raw, factor):
     # 120 dB Kaiser low pass; passband to 20 kHz and stopband starts
     # at 21.5 kHz, ahead of the target Nyquist. Same physical filter
     # specification at every rate; offline, not the production filter.
+    if factor==1:return raw
     rate=BASE*factor
     taps,beta=kaiserord(120.,1500./(rate/2))
     if taps%2==0:taps+=1
@@ -44,7 +45,7 @@ def main():
     p=a.parse_args().directory
     freqs=np.arange(BASE//2+1)
     band=(freqs>=20)&(freqs<=20000)
-    print("Hz / Vpeak | 2x | 4x | 8x | 16x   (nonharmonic dB relative to in-band total)")
+    print("Hz / Vpeak | 1x | 2x | 4x | 8x | 16x   (nonharmonic dB relative to in-band total)")
     for f0,amp in CASES:
         powers={}
         for factor in FACTORS:
@@ -57,7 +58,7 @@ def main():
         # Folded components at high harmonic orders, excluding harmonics and
         # nearby 120-Hz physical supply sidebands. Compare with 16x at same
         # bins. It is an indicator, not an exhaustive alias-power estimator.
-        for factor in (2,4,8):
+        for factor in (1,2,4,8):
             fs=factor*BASE
             mask=np.zeros(freqs.size,dtype=bool)
             for k in range(int(fs/(2*f0))+1,201):
