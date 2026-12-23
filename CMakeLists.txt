@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.1.0 LANGUAGES C CXX)
+project(DystoratorDSP VERSION 0.1.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
-foreach(test core_smoke nam_compare pedal_compare power_compare tone_regress parity_probe oversampling_probe math_precision solver_equivalence fault_recovery oversampling_policy)
+foreach(test core_smoke nam_compare pedal_compare power_compare tone_regress parity_probe oversampling_probe math_precision solver_equivalence fault_recovery oversampling_policy idle_policy)
     add_executable(${test} tests/${test}.cpp)
     target_include_directories(${test} PRIVATE Source tests)
     # Strict multiply/add ordering and valid NaN/fault handling are part of the DSP contract.
@@ -13,7 +13,7 @@ foreach(test core_smoke nam_compare pedal_compare power_compare tone_regress par
         target_compile_options(${test} PRIVATE -ffp-contract=off)
     endif()
 endforeach()
-foreach(test core_smoke math_precision solver_equivalence fault_recovery oversampling_policy)
+foreach(test core_smoke math_precision solver_equivalence fault_recovery oversampling_policy idle_policy)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
 add_executable(parity_probe_reference_power tests/parity_probe.cpp)
@@ -51,7 +51,7 @@ if(DYSTORATOR_VST3)
         FetchContent_MakeAvailable(JUCE)
     endif()
     juce_add_plugin(Dystorator
-        VERSION 0.1.0
+        VERSION 0.1.1
         COMPANY_NAME "125A"
         BUNDLE_ID com.challanger2000.dystorator
         PLUGIN_MANUFACTURER_CODE A125

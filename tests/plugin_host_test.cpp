@@ -69,7 +69,9 @@ int main(int argc,char** argv)
         Processor p;
         check(p.getParameters().size()==25,"exactly 25 retained host parameters");
         check(p.isBusesLayoutSupported(layout(false,false))&&p.isBusesLayoutSupported(layout(false,true))
-              &&p.isBusesLayoutSupported(layout(true,true))&&!p.isBusesLayoutSupported(layout(true,false)),"bus policy mono, dual mono output, independent stereo");
+              &&p.isBusesLayoutSupported(layout(true,true))&&!p.isBusesLayoutSupported(layout(true,false)),"bus policy mono amp on mono or stereo bus");
+        check(p.requestedEconomy(),"new instances default to economy");
+        p.requestEconomy(false);
         p.prepareToPlay(fs,block);
         vamp::AmpSim original; original.prepare(fs,block);
         vamp::AmpSim::Settings s; s.gain=6.9f*.1f; s.master=4.6f*.1f; s.treble=6.f*.1f;
@@ -98,7 +100,40 @@ int main(int argc,char** argv)
         }
         // Compare the entire unchanged chain including identical input/output ramps.
         std::printf("reference residual %.6g, CPU %.3f%% one logical core\n",std::sqrt(square/std::max(signal,1e-30)),100*time/(8192/fs));
-        check(signal>1e-6&&square/std::max(signal,1e-30)<1e-10,"default mono matches direct reference amp + built-in cabinet (-100 dB gate)");
+        check(signal>1e-6&&square/std::max(signal,1e-30)<1e-10,"active 8x mono matches direct reference amp + built-in cabinet (-100 dB gate)");
+        // Reference continues to simulate the physical mains ripple. The
+        // optimized instance enters idle only after a long, inaudible tail.
+        const auto runReference=[&](juce::AudioBuffer<float>& r)
+        {
+            auto audioBlock=juce::dsp::AudioBlock<float>(r);
+            auto context=juce::dsp::ProcessContextReplacing<float>(audioBlock);
+            refInput.process(context);original.process(r.getWritePointer(0),block,s);
+            for(int i=0;i<block;++i){float x=r.getSample(0,i);for(auto& f:cab)x=f.process(x);r.setSample(0,i,x);}
+            refOutput.process(context);
+        };
+        double idleTime=0.; int idleBlocks=0; bool idleQuiet=true;
+        for(int off=0;off<4*fs;off+=block)
+        {
+            b.clear();ref.clear();
+            runReference(ref);
+            const auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
+            if(off>3*fs)
+            {
+                idleTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++idleBlocks;
+                idleQuiet &= p.isAmpIdle()&&b.getMagnitude(0,block)<1e-5f;
+            }
+        }
+        check(p.isAmpIdle()&&idleQuiet,"8x amp enters idle on a silent DAW stream, output inaudible");
+        std::printf("8x idle CPU %.5f%% one logical core\n",100*idleTime/(idleBlocks*block/fs));
+        check(idleTime/(idleBlocks*block)<(time/8192)*.25,"idle CPU time per sample <25% of active reference");
+        square=signal=0;double maxDiff=0;
+        for(int off=0;off<8192;off+=block)
+        {
+            input(b,off);ref.copyFrom(0,0,b,0,0,block);runReference(ref);p.processBlock(b,midi);
+            for(int i=0;i<block;++i){double a=b.getSample(0,i),r=ref.getSample(0,i);double d=a-r;square+=d*d;signal+=r*r;maxDiff=std::max(maxDiff,std::abs(d));}
+        }
+        std::printf("resume from idle: relative RMS %.2f dB; max difference %.8f FS\n",10*std::log10(std::max(square,1e-300)/std::max(signal,1e-300)),maxDiff);
+        check(!p.isAmpIdle()&&signal>1e-6&&square/std::max(signal,1e-30)<1e-5&&maxDiff<.003,"idle wake preserves reference guitar response (-50 dB relative gate)");
         p.requestEconomy(true);check(p.activeFactor()==8&&p.qualityPending(),"quality request never re-prepares in audio callback");
         p.releaseResources(); p.prepareToPlay(fs,block);
         check(p.activeFactor()==4&&!p.qualityPending(),"economy active after re-prepare");
@@ -136,11 +171,40 @@ int main(int argc,char** argv)
     }
     {
         Processor p;check(p.setBusesLayout(layout(true,true)),"stereo-to-stereo layout accepted");
-        p.requestEconomy(true);p.prepareToPlay(fs,block);
-        juce::AudioBuffer<float> b(2,block);
-        double diff=0;
-        for(int i=0;i<32;++i){input(b,i*block,true);p.processBlock(b,midi);for(int j=0;j<block;++j)diff+=std::abs(b.getSample(0,j)-b.getSample(1,j));}
-        check(finite(b)&&diff>.001,"independent stereo signal paths");
+        Processor mono;p.prepareToPlay(fs,block);mono.prepareToPlay(fs,block);
+        check(p.activeFactor()==4&&mono.activeFactor()==4,"economy is active by default, both layouts");
+        juce::AudioBuffer<float> b(2,block), m(1,block);
+        bool duplicate=true;double stereoTime=0.,monoTime=0.;
+        for(int i=0;i<128;++i)
+        {
+            input(b,i*block,true);m.copyFrom(0,0,b,0,0,block);
+            auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
+            stereoTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+            t=std::chrono::steady_clock::now();mono.processBlock(m,midi);
+            monoTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+            for(int j=0;j<block;++j)duplicate &= b.getSample(0,j)==m.getSample(0,j)&&b.getSample(1,j)==m.getSample(0,j);
+        }
+        std::printf("4x active CPU: stereo bus %.3f%%, mono bus %.3f%% one logical core\n",
+            100*stereoTime/(128*block/fs),100*monoTime/(128*block/fs));
+        check(finite(b)&&duplicate,"stereo host bus uses one amp, exactly matches mono (left input)");
+        double idleTime=0;int idleBlocks=0;
+        for(int off=0;off<4*fs;off+=block)
+        {
+            b.clear();auto t=std::chrono::steady_clock::now();p.processBlock(b,midi);
+            if(off>3*fs){idleTime+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++idleBlocks;}
+        }
+        std::printf("4x stereo bus idle CPU %.5f%% one logical core\n",100*idleTime/(idleBlocks*block/fs));
+        check(p.isAmpIdle()&&b.getMagnitude(0,block)<1e-5f&&b.getMagnitude(1,block)<1e-5f,"4x stereo bus sleeps after silent tail");
+        check(idleTime/(idleBlocks*block)<(stereoTime/(128*block))*.25,"4x idle markedly faster than active");
+        input(b,0,true);p.processBlock(b,midi);
+        check(!p.isAmpIdle()&&finite(b),"nonzero input wakes immediately");
+        for(int off=0;off<3*fs;off+=block){b.clear();p.processBlock(b,midi);}
+        check(p.isAmpIdle(),"returns to idle after second silent tail");
+        set(p,ids::ampGain,5.f);b.clear();p.processBlock(b,midi);
+        check(!p.isAmpIdle(),"tone automation wakes idle circuit");
+        set(p,ids::ampNoise,1);b.clear();p.processBlock(b,midi);
+        check(!p.isAmpIdle()&&finite(b),"requested circuit noise disables idle");
+
     }
     {
         const auto wav=testWav();juce::String err;

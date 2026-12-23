@@ -164,7 +164,7 @@ void Editor::paint(juce::Graphics& g)
     panel({18,290,244,170},"INPUT / GATE");panel({267,290,317,170},"OVERDRIVE");panel({589,290,343,170},"CABINET / OUTPUT");
     g.setColour(trim);g.drawVerticalLine(822,319.f,447.f);
     meter(g,{24,463,230,21},inputLevel,"IN");meter(g,{696,463,230,21},outputLevel,"OUT");
-    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.0  |  Development build",320,464,310,20,juce::Justification::centred);
+    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.1  |  Development build",320,464,310,20,juce::Justification::centred);
 }
 void Editor::timerCallback()
 {
@@ -175,6 +175,7 @@ void Editor::timerCallback()
     const int applied=processor.activeFactor();
     auto status=applied>0?"Active "+juce::String(applied)+"x":juce::String("Inactive");
     if(processor.qualityPending())status+="\nReactivate";
+    else if(processor.isAmpIdle())status+="\nIdle";
     qualityStatus.setText(status,juce::dontSendNotification);
     qualityStatus.setColour(juce::Label::textColourId,processor.qualityPending()?copper:muted);
     irLabel.setText(processor.irName(),juce::dontSendNotification);

@@ -2,15 +2,16 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Development VST3 (0.1.0; Windows x64 only)
+## Development VST3 (0.1.1; Windows x64 only)
 
-A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, independent stereo or single-amp mono, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. The original 8x reference at 44.1 kHz is default; optional Economy caps the factor at 4x and is activated on the next host preparation (not during audio processing).
+A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, one mono amp on mono or stereo host buses, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. Economy (up to 4x) is the default from 0.1.1, with the original 8x reference still selectable and applied on the next host preparation (not during audio processing). Stereo input uses the first channel and duplicates output, matching the original plugin. On literal zero input the nonlinear circuit sleeps after two seconds and a sufficiently quiet amp tail; the cabinet continues to run.
 
 The original component equations and PCM processing are unchanged from 0.0.3. Removed stages (multiband loop gate, transpose, 1176, 10-band EQ, phaser, delay, reverb) are not present. VST3 wrapper and distinct GUI are development-only; no Studio One validation or release claim.
 
 - [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md)
 - [Oversampling measurements](docs/OVERSAMPLING-20261223.md)
 - [Integration scope and limitations](docs/PLUGIN-20261223.md)
+- [Mono routing and idle fix](docs/CPU-IDLE-20261223.md)
 
 Windows build (Visual Studio 2022, CMake 3.22+):
 ```sh

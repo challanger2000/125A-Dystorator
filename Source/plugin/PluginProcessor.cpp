@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstring>
+#include <limits>
 
 namespace dyst
 {
@@ -30,6 +31,7 @@ bool Processor::isBusesLayoutSupported(const BusesLayout& l) const
 void Processor::Channel::prepare(double rate,int block,vamp::AmpQuality quality)
 {
     amp.prepare(rate,block,quality);
+    idle.prepare(rate); haveSettings=false;
     gate.prepare(rate);
     const juce::dsp::ProcessSpec spec{rate,static_cast<juce::uint32>(block),1};
     input.prepare(spec); output.prepare(spec);
@@ -59,6 +61,44 @@ void Processor::Channel::post(float* x,int n,float db)
     juce::dsp::AudioBlock<float> b(ptr,1,static_cast<size_t>(n));
     output.process(juce::dsp::ProcessContextReplacing<float>(b));
     for(int i=0;i<n;++i) if(!std::isfinite(x[i])) x[i]=0.f;
+}
+
+// Compare every tone-affecting field; never compare padded struct bytes.
+static bool sameSettings(const vamp::AmpSim::Settings& a,const vamp::AmpSim::Settings& b) noexcept
+{
+    return a.channel==b.channel && a.bright==b.bright && a.crunch==b.crunch
+        && a.noise==b.noise && a.tubeSet==b.tubeSet && a.gain==b.gain
+        && a.bass==b.bass && a.mid==b.mid && a.treble==b.treble
+        && a.presence==b.presence && a.resonance==b.resonance && a.master==b.master
+        && a.volumeDb==b.volumeDb && a.boostOn==b.boostOn
+        && a.boostDrive==b.boostDrive && a.boostBright==b.boostBright
+        && a.boostLevel==b.boostLevel && a.boostAttack==b.boostAttack
+        && a.boostModel==b.boostModel;
+}
+void Processor::Channel::processAmp(float* x,int n,const vamp::AmpSim::Settings& s)
+{
+    const bool changed=!haveSettings || !sameSettings(previous,s);
+    previous=s; haveSettings=true;
+    bool zero=true;
+    for(int i=0;i<n;++i) if(x[i]!=0.f){zero=false;break;}
+    if(idle.shouldSkip(zero,s.noise,changed,n))
+    {
+        // The entire nonlinear circuit remains in its settled state.
+        // Cabinet/IR, input gate and gain ramps continue normally.
+        std::fill(x,x+n,0.f);
+        return;
+    }
+    amp.process(x,n,s);
+    if(zero && !s.noise)
+    {
+        float peak=0.f;
+        for(int i=0;i<n;++i)
+        {
+            if(!std::isfinite(x[i])) { peak=std::numeric_limits<float>::infinity(); break; }
+            peak=std::max(peak,std::abs(x[i]));
+        }
+        idle.observe(peak,n);
+    }
 }
 
 Processor::Cabinet::Cabinet(const IR& ir,double fs,int block,int ch)
@@ -135,8 +175,10 @@ void Processor::prepareToPlay(double fs,int maxBlock)
 {
     const std::lock_guard<std::mutex> guard(control);
     cleanupCabinets();
-    rate=fs; blockLimit=std::max(1,maxBlock); nChannels=getTotalNumInputChannels();
-    nChannels=std::clamp(nChannels,1,2);
+    rate=fs; blockLimit=std::max(1,maxBlock);
+    // Djenty Donkey processes guitar as mono (first input channel) and
+    // duplicates its result. A stereo DAW bus must NOT instantiate a second amp.
+    nChannels=1;
     const bool eco=economy.load();
     const auto quality=eco?vamp::AmpQuality::Economy:vamp::AmpQuality::Reference;
     for(int c=0;c<2;++c)
@@ -149,12 +191,12 @@ void Processor::prepareToPlay(double fs,int maxBlock)
     fadeSamples=std::max(1,juce::roundToInt(.015*rate)); fadePos=0;
     activeEco.store(eco); factor.store(channels[0]->amp.getOversamplingFactor());
     setLatencySamples(channels[0]->amp.getLatencySamples()); // zero-latency convolution
-    inputPeak=0.f; outputPeak=0.f;
+    inputPeak=0.f; outputPeak=0.f; ampIdle.store(false);
 }
 void Processor::releaseResources()
 {
     const std::lock_guard<std::mutex> guard(control);
-    blockLimit=0; factor.store(0);
+    blockLimit=0; factor.store(0); ampIdle.store(false);
     cleanupCabinets();
     for(auto& c:channels) c.reset();
     cabScratch.setSize(0,0);
@@ -192,7 +234,8 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
             auto* x=b.getWritePointer(c,start); auto& chain=*channels[c];
             chain.pre(x,n,inDb,gateOn,threshold,release);
             peak(inputPeak,x,n);
-            chain.amp.process(x,n,s);
+            chain.processAmp(x,n,s);
+            ampIdle.store(chain.idle.isSleeping(),std::memory_order_relaxed);
             if(cabOn)
             {
                 if(outgoing)
@@ -291,7 +334,7 @@ void Processor::setStateInformation(const void* data,int bytes)
         else if(ir.name.isEmpty())ir.name="Embedded IR";
     }
     else ir={};
-    economy.store(static_cast<bool>(tree.getProperty("economy",false)));
+    economy.store(static_cast<bool>(tree.getProperty("economy",true)));
     tree.removeProperty("irName",nullptr);
     tree.removeProperty("irRate",nullptr);
     tree.removeProperty("irData",nullptr);

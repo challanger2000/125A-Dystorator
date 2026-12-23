@@ -7,6 +7,7 @@
 #include <mutex>
 #include <vector>
 #include "Parameters.h"
+#include "IdlePolicy.h"
 #include "dsp/AmpSim.h"
 #include "dsp/CabMatch.h"
 #include "dsp/InputGate.h"
@@ -43,6 +44,7 @@ public:
     void requestEconomy(bool b) noexcept { economy.store(b); }
     bool requestedEconomy() const noexcept { return economy.load(); }
     int activeFactor() const noexcept { return factor.load(); }
+    bool isAmpIdle() const noexcept { return ampIdle.load(); }
     bool qualityPending() const noexcept { return activeEco.load() != economy.load(); }
     bool loadIR(const juce::File&, juce::String& error);
     void clearIR();
@@ -63,11 +65,15 @@ private:
         vamp::AmpSim amp;
         vamp::InputGate gate;
         juce::dsp::Gain<float> input, output;
+        IdlePolicy idle;
+        vamp::AmpSim::Settings previous;
+        bool haveSettings=false;
         bool gateWasOn = false;
         float lastInput = 0.f;
         void prepare(double, int, vamp::AmpQuality);
         void pre(float*, int, float, bool, float, float);
         void post(float*, int, float);
+        void processAmp(float*, int, const vamp::AmpSim::Settings&);
     };
     struct IR
     {
@@ -84,7 +90,7 @@ private:
         Cabinet* next = nullptr;
     };
     std::array<std::unique_ptr<Channel>,2> channels;
-    std::atomic<bool> economy{false}, activeEco{false};
+    std::atomic<bool> economy{true}, activeEco{true}, ampIdle{false};
     std::atomic<int> factor{0};
     std::atomic<double> tailSeconds{3.0};
     std::atomic<float> inputPeak{0.f}, outputPeak{0.f};
