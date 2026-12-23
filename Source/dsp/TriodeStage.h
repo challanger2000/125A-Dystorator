@@ -24,7 +24,7 @@ public:
         }
     }
 
-    inline void eval (double x, double& G, double& dG) const
+    inline void eval (double x, double& G, double& dG, bool eco=false) const
     {
         if (x >= kLo && x < kHi)
         {
@@ -32,6 +32,14 @@ public:
             const int i = (int) u;
             const double t = u - i, t2 = t * t, t3 = t2 * t;
             const double* c = &table[2 * i]; // g0, h*d0, g1, h*d1
+            // Eco uses the same stored values and derivatives, with linear
+            // interpolation rather than the cubic Hermite expression.
+            if(eco)
+            {
+                G=c[0]+t*(c[2]-c[0]);
+                dG=(c[1]+t*(c[3]-c[1]))*(1.0/kH);
+                return;
+            }
             G = (2.0 * t3 - 3.0 * t2 + 1.0) * c[0] + (t3 - 2.0 * t2 + t) * c[1]
               + (3.0 * t2 - 2.0 * t3) * c[2] + (t3 - t2) * c[3];
             dG = ((6.0 * t2 - 6.0 * t) * (c[0] - c[2]) + (3.0 * t2 - 4.0 * t + 1.0) * c[1]
@@ -57,6 +65,13 @@ private:
     double table[2 * (kN + 1)];
 };
 
+// Shared immutable table for grid conduction and screen currents in Eco.
+inline void ecoSoftplus(double x,double& sp,double& sig)
+{
+    static const SoftplusPow table(1.0);
+    table.eval(x,sp,sig,true);
+}
+
 // Norman Koren's triode model (same equations as spice/12AX7.inc)
 struct KorenTriode
 {
@@ -68,6 +83,7 @@ struct KorenTriode
     static const SoftplusPow& softplusPow() { static const SoftplusPow t (ex); return t; }
 
     bool exact = false; // reference renders: original formula instead of the table
+    bool eco = false;   // separate optional lower-cost math, never used in exact reference
 
     // This tube's deviation from the nominal one (TubeSet): plate current (and gm with it) x currentScale,
     // amplification factor x muScale. 1 / 1: exactly the nominal model.
@@ -86,12 +102,12 @@ struct KorenTriode
         if (vpk <= 0.0) { ip = 0.0; dVpk = 0.0; dVgk = 0.0; return; }
         constexpr double invKp = 1.0 / kp;
         const double r = vpk * invKp;
-        const double rp = FastPositivePower<0>::eval (r); // (vpk/kp)^(ex-1)
+        const double rp = FastPositivePower<0>::eval (r,eco); // (vpk/kp)^(ex-1)
         const double invS = 1.0 / std::sqrt (kvb + vpk * vpk);
         const double x = kpOverMu + kp * vgk * invS;
 
         double G, dG;
-        softplusPow().eval (x, G, dG);
+        softplusPow().eval (x, G, dG, eco);
 
         const double a = twoOverKg1 * r * rp; // 2/kg1 (vpk/kp)^ex
         ip = a * G;
@@ -132,12 +148,13 @@ private:
 };
 
 // Grid conduction: diode-like knee (~0.25 V) into ~2k grid resistance
-inline void gridCurrent (double vgk, double& ig, double& dIg)
+inline void gridCurrent (double vgk, double& ig, double& dIg, bool eco=false)
 {
     constexpr double von = 0.25, vd = 0.03, rgk = 2000.0;
     const double x = (vgk - von) * (1.0 / vd);
     if (x < -30.0)      { ig = 0.0; dIg = 0.0; return; }
     if (x > 30.0)       { ig = (vgk - von) * (1.0 / rgk); dIg = 1.0 / rgk; return; }
+    if(eco){double sp,sig;ecoSoftplus(x,sp,sig);ig=vd/rgk*sp;dIg=sig*(1.0/rgk);return;}
     const double e = std::exp (x);
     ig = vd / rgk * std::log1p (e);
     dIg = e / (1.0 + e) * (1.0 / rgk);

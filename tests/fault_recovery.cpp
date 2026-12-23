@@ -26,6 +26,9 @@ static bool faultRecoveryTests()
     {
         Preamp5150 pre;
         PowerAmp5150 pa;
+#ifdef DYSTORATOR_TEST_ECO
+        pre.setEcoMode(true);pa.setEcoMode(true);
+#endif
         pre.prepare (rate);
         pre.setMode (mode);
         pre.setControls (0.5, 0.5, 0.5, 0.6, 0.6);
@@ -163,6 +166,9 @@ static bool faultRecoveryTests()
     {
         Preamp5150 pre;
         PowerAmp5150 pa;
+#ifdef DYSTORATOR_TEST_ECO
+        pre.setEcoMode(true);pa.setEcoMode(true);
+#endif
         pre.prepare (rate);
         pre.setControls (1.0, 0.5, 0.5, 0.6, 1.0);
         pa.setControls (1.0, 1.0);

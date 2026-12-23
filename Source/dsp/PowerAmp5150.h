@@ -29,20 +29,21 @@ struct KorenPentode
     static const SoftplusPow& softplusPow() { static const SoftplusPow t (ex); return t; }
 
     bool exact = false; // reference renders: original formula instead of the table
+    bool eco = false;
     double currentScale = 1.0; // this tube's deviation from the nominal one (TubeSet): cathode current x
 
     // Terms that depend only on the screen voltage (constant during a Newton solve)
     struct Screen { double vg2k, inv, scale; };
-    static Screen screenTerms (double vg2k)
+    static Screen screenTerms (double vg2k,bool eco=false)
     {
         // scale = 2/kg1 (vg2k/kp)^ex; vg2k <= 0 -> no plate current (as Koren's E1 <= 0)
-        return { vg2k, 1.0 / vg2k, vg2k > 0.0 ? 2.0 / kg1 * FastPositivePower<1>::eval (vg2k / kp) : 0.0 };
+        return { vg2k, 1.0 / vg2k, vg2k > 0.0 ? 2.0 / kg1 * FastPositivePower<1>::eval (vg2k / kp,eco) : 0.0 };
     }
 
     // plate current of ONE tube and its derivatives w.r.t. Vpk and Vg1k
     inline void plate (double vpk, double vg1k, double vg2k, double& ip, double& dVpk, double& dVg1) const
     {
-        plate (vpk, vg1k, screenTerms (vg2k), ip, dVpk, dVg1);
+        plate (vpk, vg1k, screenTerms (vg2k,eco && !exact), ip, dVpk, dVg1);
     }
 
     //   ip = 2/kg1 (vg2k/kp)^ex softplus(x)^ex atan(vpk/kvb),   x = kp (1/mu + vg1k/vg2k)
@@ -54,7 +55,7 @@ struct KorenPentode
         constexpr double kpOverMu = kp / mu, invKvb = 1.0 / kvb;
         const double x = kpOverMu + kp * vg1k * s.inv;
         double G, dG;
-        softplusPow().eval (x, G, dG);
+        softplusPow().eval (x, G, dG,eco);
 
         const double base = s.scale * G;
         const double r = vpk * invKvb;
@@ -110,19 +111,22 @@ struct KorenPentode
         if (vg2k <= 0.0) return 0.0;
         const double b = vg2k / mu + vg1k;
         const double x = kp * (1.0 / mu + vg1k / vg2k);
-        const double sp = x > 30.0 ? x : (x < -30.0 ? std::exp (x) : std::log1p (std::exp (x)));
+        double sp;
+        if(eco && !exact && x>=-30.0 && x<30.0){double sig;ecoSoftplus(x,sp,sig);}
+        else sp=x > 30.0 ? x : (x < -30.0 ? std::exp (x) : std::log1p (std::exp (x)));
         const double v = vg2k / kp * sp;
-        const double base = 2.0 / kg1 * (exact ? std::exp (ex * std::log (v)) : FastPositivePower<1>::eval (v)); // pow (., ex), faster (log (0) -> 0)
-        return currentScale * ((b > 0.0 ? (exact ? std::exp (ex * std::log (b)) : FastPositivePower<1>::eval(b)) / kg2 : 0.0) + base * (1.5707963267948966 - std::atan (vpk / kvb)));
+        const double base = 2.0 / kg1 * (exact ? std::exp (ex * std::log (v)) : FastPositivePower<1>::eval (v,eco)); // pow (., ex), faster (log (0) -> 0)
+        return currentScale * ((b > 0.0 ? (exact ? std::exp (ex * std::log (b)) : FastPositivePower<1>::eval(b,eco)) / kg2 : 0.0) + base * (1.5707963267948966 - std::atan (vpk / kvb)));
     }
 };
 
-inline void gridCurrentR (double vgk, double rgk, double& ig, double& dIg)
+inline void gridCurrentR (double vgk, double rgk, double& ig, double& dIg, bool eco=false)
 {
     constexpr double von = 0.25, vd = 0.03;
     const double x = (vgk - von) * (1.0 / vd);
     if (x > 30.0)  { ig = (vgk - von) / rgk; dIg = 1.0 / rgk; return; }
     if (x < -30.0) { ig = 0.0; dIg = 0.0; return; }
+    if(eco){double sp,sig;ecoSoftplus(x,sp,sig);ig=vd/rgk*sp;dIg=sig/rgk;return;}
     const double e = std::exp (x);
     ig = vd / rgk * std::log1p (e);
     dIg = e / (1.0 + e) / rgk;
@@ -399,7 +403,7 @@ public:
         const auto& p0 = dk.computeP0 (u);
         // each side's screen: the supply node minus its own 100 ohm resistor's drop (last sample's screen current; a few
         // volts at most), constant during the Newton solve
-        for (int t = 0; t < 2; ++t) screenNow[t] = KorenPentode::screenTerms (supply.screen - kRscreenTube * ig2Tube[t]);
+        for (int t = 0; t < 2; ++t) screenNow[t] = KorenPentode::screenTerms (supply.screen - kRscreenTube * ig2Tube[t],ecoMode && !tube.exact);
         const auto& K = dk.getK();
 
         // predictor: linear extrapolation of the last two solutions, switched off while it does
@@ -455,7 +459,7 @@ public:
             // quadratic convergence: after a step this small the remaining error is ~step^2, far below
             // the residual tolerance, so accept without re-evaluating the tubes. The port currents are
             // moved along their (already computed) linearisation to stay consistent with p.
-            if (converged || (acceptSmallStep && maxStep < kPlateStepTol))
+            if (converged || (acceptSmallStep && maxStep < (ecoMode ? 0.3 : kPlateStepTol)))
             {
                 for (int dv = 0; dv < kDevices; ++dv)
                 {
@@ -552,6 +556,15 @@ public:
     int testCorrupt = 0; // tests: the next this-many solves end unconverged, 300 V off (must not be accepted)
     bool lastConverged = true;
 
+    void setEcoMode(bool on)
+    {
+        ecoMode=on;
+        triode.eco=tube.eco=on;
+        for(auto& t:devTriode)t.eco=on;
+        for(auto& t:side6L6)t.eco=on;
+        if(on){double sp,sig;ecoSoftplus(0.,sp,sig);}
+    }
+
     // Reference renders for the tone regression: 1000x tighter residual, no early step acceptance and
     // the original (untabulated) tube formulas
     void setReferencePrecision (bool on)
@@ -603,7 +616,7 @@ private:
             const int gk = pk + 1;
             double ip, dvpk, dvgk, ig, dig;
             devTriode[pk == 8 ? 2 : pk / 2].eval (p[pk], p[gk], ip, dvpk, dvgk);
-            gridCurrent (p[gk], ig, dig);
+            gridCurrent (p[gk], ig, dig,ecoMode && !tube.exact);
             i[pk] = ip; d[pk][0] = dvpk; d[pk][1] = dvgk;
             i[gk] = ig; d[gk][0] = 0.0;  d[gk][1] = dig;
         }
@@ -612,7 +625,7 @@ private:
             const int pk = 4 + 2 * t, gk = pk + 1;
             double ip, dvpk, dvg1, ig, dig;
             side6L6[t].plate (p[pk], p[gk], screenNow[t], ip, dvpk, dvg1);
-            gridCurrentR (p[gk], 1000.0, ig, dig);
+            gridCurrentR (p[gk], 1000.0, ig, dig,ecoMode && !tube.exact);
             // CR200 / CR201 flyback diodes: conduct from ground into the plate when it swings below 0 V
             constexpr double von = 0.6, vd = 0.03, rd = 1.0;
             const double xd = (-p[pk] - von) * (1.0 / vd);
@@ -675,7 +688,7 @@ private:
     // an unconverged solve is kept up to this residual (V): 10 mV, still inaudible
     static constexpr double kAcceptResidual = 1e-2;
     double resTol = 1e-4;          // port-equation residual (V, grids weighted 10x)
-    bool acceptSmallStep = true;
+    bool acceptSmallStep = true, ecoMode=false;
 
     DKCircuit dk;
     KorenTriode triode;          // nominal: V3B (cathode follower, DC only)

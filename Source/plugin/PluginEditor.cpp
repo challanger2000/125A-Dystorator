@@ -69,11 +69,16 @@ Editor::Editor(Processor& p):AudioProcessorEditor(p),processor(p)
     addChoice(ids::channel,{"Clean","Blue","Red"});
     addChoice(ids::tubeSet,{"Stock tubes","Tube set A","Tube set B","Tube set C","Tube set D","Tube set E"});
     addChoice(ids::boostModel,{"Precision Drive","TS9"});
-    quality.addItem("Draft 2x",2);quality.addItem("Economy 4x",4);quality.addItem("Reference 8x",8);
+    quality.addItem("Draft 2x",2);quality.addItem("Standard 4x",4);quality.addItem("Reference 8x",8);
     quality.setSelectedId(processor.requestedOversampling(),juce::dontSendNotification);
     quality.onChange=[this]{processor.requestOversampling(quality.getSelectedId());timerCallback();};
     quality.setTooltip("Maximum oversampling. Low settings are for drafting; Reference preserves the original rate. Switches during playback after background preparation.");
     addAndMakeVisible(mono);addAndMakeVisible(stereo);
+    addAndMakeVisible(emulation);addAndMakeVisible(eco);
+    emulation.onClick=[this]{processor.requestEco(false);timerCallback();};
+    eco.onClick=[this]{processor.requestEco(true);timerCallback();};
+    emulation.setTooltip("Original fully detailed circuit computations.");
+    eco.setTooltip("Faster approximated circuit computations; same components and controls.");
     mono.onClick=[this]{processor.requestStereo(false);timerCallback();};
     stereo.onClick=[this]{processor.requestStereo(true);timerCallback();};
     mono.setTooltip("One amp; averages L/R on a stereo input bus. Switches during playback.");
@@ -124,6 +129,7 @@ void Editor::placeDial(int k,juce::Rectangle<int> r)
 void Editor::resized()
 {
     mono.setBounds(451,19,76,30);stereo.setBounds(531,19,76,30);
+    emulation.setBounds(451,52,98,20);eco.setBounds(553,52,54,20);
     quality.setBounds(698,19,126,30);qualityStatus.setBounds(827,8,107,56);
     choices[0]->box.setBounds(34,107,116,29);choices[1]->box.setBounds(160,107,128,29);
     switches[0]->button.setBounds(306,107,88,29);switches[1]->button.setBounds(397,107,94,29);
@@ -170,7 +176,7 @@ void Editor::paint(juce::Graphics& g)
     panel({18,290,244,170},"INPUT / GATE");panel({267,290,317,170},"OVERDRIVE");panel({589,290,343,170},"CABINET / OUTPUT");
     g.setColour(trim);g.drawVerticalLine(822,319.f,447.f);
     meter(g,{24,463,230,21},inputLevel,"IN");meter(g,{696,463,230,21},outputLevel,"OUT");
-    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.4  |  Development build",320,464,310,20,juce::Justification::centred);
+    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.5  |  Development build",320,464,310,20,juce::Justification::centred);
 }
 void Editor::timerCallback()
 {
@@ -182,8 +188,10 @@ void Editor::timerCallback()
     if(quality.getSelectedId()!=desired)quality.setSelectedId(desired,juce::dontSendNotification);
     const int applied=processor.activeFactor();
     auto status=applied>0?"Active "+juce::String(applied)+"x":juce::String("Inactive");
-    const bool pending=processor.qualityPending()||processor.stereoPending();
-    if(applied>0) status+=processor.stereoIsActive()?" S":" M";
+    emulation.setToggleState(!processor.requestedEco(),juce::dontSendNotification);
+    eco.setToggleState(processor.requestedEco(),juce::dontSendNotification);
+    const bool pending=processor.modelPending();
+    if(applied>0) { status+=processor.stereoIsActive()?" S":" M";status+=processor.ecoIsActive()?"\nEco":"\nEmulation"; }
     if(processor.configurationFailed())status+="\nSwitch failed";
     else if(pending)status+="\nSwitching";
     else if(processor.isAmpIdle())status+="\nIdle";

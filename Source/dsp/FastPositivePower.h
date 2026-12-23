@@ -45,7 +45,7 @@ public:
         (void)instance();
 #endif
     }
-    static inline double eval(double x)
+    static inline double eval(double x,bool eco=false)
     {
 #ifdef DYSTORATOR_REFERENCE_POWER
         return std::exp(p*std::log(x));
@@ -65,7 +65,7 @@ public:
         constexpr double c3=c2*(p-2.0)/3.0;
         constexpr double c4=c3*(p-3.0)/4.0;
         constexpr double c5=c4*(p-4.0)/5.0;
-        const double polynomial=1.0+u*(p+u*(c2+u*(c3+u*(c4+u*c5))));
+        const double polynomial=eco ? 1.0+u*(p+u*c2) : 1.0+u*(p+u*(c2+u*(c3+u*(c4+u*c5))));
         return (c.value*t.scale[e-kMinExponent])*polynomial;
 #endif
     }

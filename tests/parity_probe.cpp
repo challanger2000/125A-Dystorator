@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <ctime>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -39,6 +40,8 @@ int main(int argc, char** argv)
 #else
     PowerAmp5150 pa;
 #endif
+    const bool eco = std::getenv("DYSTORATOR_ECO_MODEL") != nullptr;
+    pre.setEcoMode(eco);pa.setEcoMode(eco);
     const int channel = scenario % 3;
     pre.setChannelTrims(54.0,1.0,1.0);
     pre.prepare(fs); pre.setModeNow(channel);

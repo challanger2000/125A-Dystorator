@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.1.4 LANGUAGES C CXX)
+project(DystoratorDSP VERSION 0.1.5 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -17,6 +17,15 @@ target_compile_definitions(parity_probe PRIVATE DYSTORATOR_PRODUCTION_POWER=1)
 foreach(test core_smoke math_precision solver_equivalence fault_recovery oversampling_policy idle_policy)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
+add_executable(eco_fault_recovery tests/fault_recovery.cpp)
+target_include_directories(eco_fault_recovery PRIVATE Source tests)
+target_compile_definitions(eco_fault_recovery PRIVATE DYSTORATOR_TEST_ECO=1)
+if(MSVC)
+    target_compile_options(eco_fault_recovery PRIVATE /fp:strict)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(eco_fault_recovery PRIVATE -ffp-contract=off)
+endif()
+add_test(NAME eco_fault_recovery COMMAND eco_fault_recovery)
 add_executable(parity_probe_reference_power tests/parity_probe.cpp)
 target_include_directories(parity_probe_reference_power PRIVATE Source tests)
 target_compile_definitions(parity_probe_reference_power PRIVATE DYSTORATOR_REFERENCE_POWER=1)
@@ -63,7 +72,7 @@ if(DYSTORATOR_VST3)
         FetchContent_MakeAvailable(JUCE)
     endif()
     juce_add_plugin(Dystorator
-        VERSION 0.1.4
+        VERSION 0.1.5
         COMPANY_NAME "125A"
         BUNDLE_ID com.challanger2000.dystorator
         PLUGIN_MANUFACTURER_CODE A125

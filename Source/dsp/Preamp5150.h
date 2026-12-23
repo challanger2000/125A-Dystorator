@@ -309,6 +309,12 @@ public:
         return toneStack.process (x, 1) * postGain;
     }
 
+    void setEcoMode(bool on)
+    {
+        lead.net.setEcoMode(on);blue.net.setEcoMode(on);
+        clean.net.setEcoMode(on);blueOff.net.setEcoMode(on);
+    }
+
     // tone-regression reference renders (see TriodeStage::setReferencePrecision)
     void setReferencePrecision (bool on)
     {

@@ -73,7 +73,7 @@ int main(int argc,char** argv)
         check(p.getParameters().size()==25,"exactly 25 retained host parameters");
         check(p.isBusesLayoutSupported(layout(false,false))&&p.isBusesLayoutSupported(layout(false,true))
               &&p.isBusesLayoutSupported(layout(true,true))&&!p.isBusesLayoutSupported(layout(true,false)),"mono-to-mono, mono-to-stereo, stereo-to-stereo supported");
-        check(p.requestedEconomy()&&!p.requestedStereo(),"new instances default to economy 4x and mono");
+        check(p.requestedEconomy()&&!p.requestedStereo()&&!p.requestedEco(),"new instances default to economy 4x and mono");
         p.requestOversampling(1);check(p.requestedOversampling()==4,"rejected 1x is not selectable in processor");
         p.requestEconomy(false);
         p.prepareToPlay(fs,block);
@@ -295,6 +295,30 @@ int main(int argc,char** argv)
         check(!a.loadIR(wav,err)&&a.irName()=="Built-in 4x12","invalid IR leaves cabinet unchanged");
     }
     {
+        Processor p,q;
+        p.requestOversampling(2);p.requestEco(true);p.requestStereo(true);
+        check(p.setBusesLayout(layout(true,true)),"Eco stereo bus accepted");
+        p.prepareToPlay(fs,block);
+        check(p.ecoIsActive()&&p.activeAmpCount()==2&&p.activeFactor()==2,"Eco stereo starts in requested configuration");
+        juce::AudioBuffer<float> b(2,block);
+        input(b,0,true);p.processBlock(b,midi);check(finite(b),"Eco stereo finite");
+        juce::MemoryBlock saved;p.getStateInformation(saved);q.setStateInformation(saved.getData(),int(saved.getSize()));
+        check(q.requestedEco()&&q.requestedStereo()&&q.requestedOversampling()==2,"Eco state recall");
+        p.requestEco(false);
+        check(p.ecoPending(),"Emulation request pending");
+        p.setNonRealtime(true);input(b,block,true);p.processBlock(b,midi);
+        check(!p.ecoPending()&&!p.ecoIsActive()&&finite(b),"offline Emulation activates before rendering");
+        p.setNonRealtime(false);p.requestEco(true);
+        auto start=std::chrono::steady_clock::now();
+        for(int off=2*block;p.ecoPending()&&std::chrono::steady_clock::now()-start<std::chrono::seconds(30);off+=block)
+        {
+            input(b,off,true);p.processBlock(b,midi);
+            if(!finite(b))check(false,"live Eco switch finite");
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(p.ecoIsActive()&&!p.ecoPending(),"live Eco switch applied without reactivation");
+    }
+    {
         Processor p;check(p.setBusesLayout(layout(true,true)),"live switch stereo bus accepted");
         p.prepareToPlay(fs,block);
         const int latency=p.getLatencySamples();
@@ -351,9 +375,10 @@ int main(int argc,char** argv)
     {
         // Wall-clock callback measurement, not a hard-realtime guarantee.
         using Clock=std::chrono::steady_clock;
-        for(int cap:{2,4,8})for(bool stereo:{false,true})
+        for(bool eco:{false,true})for(int cap:{2,4,8})for(bool stereo:{false,true})
         {
             Processor p;check(p.setBusesLayout(layout(true,true)),"deadline test stereo layout");
+            p.requestEco(eco);
             p.requestOversampling(cap);p.requestStereo(stereo);p.prepareToPlay(fs,512);
             bool okay=true;
             for(int n:{64,128,256,512})
@@ -371,8 +396,8 @@ int main(int argc,char** argv)
                 }
                 std::sort(times.begin(),times.end());
                 double total=0.;int misses=0;for(auto v:times){total+=v;misses+=v>deadline;}
-                std::printf("DEADLINE %dx %s N=%d period=%.3f ms avg=%.3f p99=%.3f max=%.3f misses=%d/%d\n",
-                    cap,stereo?"stereo":"mono",n,deadline,total/times.size(),times[(times.size()-1)*99/100],times.back(),misses,blocks);
+                std::printf("DEADLINE %s %dx %s N=%d period=%.3f ms avg=%.3f p99=%.3f max=%.3f misses=%d/%d\n",
+                    eco?"Eco":"Emulation",cap,stereo?"stereo":"mono",n,deadline,total/times.size(),times[(times.size()-1)*99/100],times.back(),misses,blocks);
                 std::fflush(stdout);
             }
             check(okay,"deadline measurement output finite");

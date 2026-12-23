@@ -42,7 +42,7 @@ private:
     std::vector<std::unique_ptr<Toggle>> switches;
     std::vector<std::unique_ptr<Choice>> choices;
     juce::ComboBox quality;
-    juce::TextButton mono{"MONO"}, stereo{"STEREO"};
+    juce::TextButton mono{"MONO"}, stereo{"STEREO"}, emulation{"EMULATION"}, eco{"ECO"};
     juce::Label qualityStatus, irLabel, errorLabel;
     juce::TextButton load{"LOAD IR"}, builtIn{"BUILT-IN"};
     std::unique_ptr<juce::FileChooser> chooser;

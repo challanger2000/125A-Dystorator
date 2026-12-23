@@ -30,9 +30,9 @@ bool Processor::isBusesLayoutSupported(const BusesLayout& l) const
         || (in==juce::AudioChannelSet::stereo() && out==juce::AudioChannelSet::stereo());
 }
 
-void Processor::Channel::prepare(double rate,int block,vamp::AmpQuality quality,int latency)
+void Processor::Channel::prepare(double rate,int block,vamp::AmpQuality quality,int latency,bool ecoMode)
 {
-    amp.prepare(rate,block,quality);
+    amp.prepare(rate,block,quality,ecoMode);
     compensation.assign(static_cast<size_t>(std::max(0,latency-amp.getLatencySamples())),0.f);
     delayIndex=0;
     idle.prepare(rate); haveSettings=false;
@@ -205,16 +205,20 @@ void Processor::requestStereo(bool b) noexcept
 {
     if(stereo.exchange(b)!=b) wakeConfigurationWorker();
 }
+void Processor::requestEco(bool b) noexcept
+{
+    if(eco.exchange(b)!=b) wakeConfigurationWorker();
+}
 std::unique_ptr<Processor::Configuration> Processor::makeConfiguration(
-    double fs,int block,int inputs,int latency,bool wantStereo,int cap,const IR& ir,uint64_t epoch,uint64_t rev)
+    double fs,int block,int inputs,int latency,bool wantStereo,bool wantEco,int cap,const IR& ir,uint64_t epoch,uint64_t rev)
 {
     auto cfg=std::make_unique<Configuration>();
-    cfg->cap=cap; cfg->wantStereo=wantStereo;cfg->count=wantStereo&&inputs==2?2:1;
+    cfg->cap=cap; cfg->wantStereo=wantStereo;cfg->wantEco=wantEco;cfg->count=wantStereo&&inputs==2?2:1;
     cfg->epoch=epoch;cfg->irRev=rev;
     for(int i=0;i<cfg->count;++i)
     {
         cfg->channels[i]=std::make_unique<Channel>();
-        cfg->channels[i]->prepare(fs,block,static_cast<vamp::AmpQuality>(cap),latency);
+        cfg->channels[i]->prepare(fs,block,static_cast<vamp::AmpQuality>(cap),latency,wantEco);
     }
     cfg->factor=cfg->channels[0]->amp.getOversamplingFactor();
     cfg->preparedCabinet=std::make_unique<Cabinet>(ir,fs,block,inputs);
@@ -223,19 +227,19 @@ std::unique_ptr<Processor::Configuration> Processor::makeConfiguration(
 }
 std::unique_ptr<Processor::Configuration> Processor::buildDesiredConfiguration()
 {
-    double fs;int block,inputs,latency,cap;bool want;uint64_t epoch,rev;IR ir;
+    double fs;int block,inputs,latency,cap;bool want,wantEco;uint64_t epoch,rev;IR ir;
     {
         const std::lock_guard<std::mutex> guard(control);
         fs=rate;block=blockLimit;inputs=inputChannels;latency=hostLatency;
-        epoch=requestEpoch.load();cap=qualityCap.load();want=stereo.load();rev=irRevision.load();ir=desiredIR;
+        epoch=requestEpoch.load();cap=qualityCap.load();want=stereo.load();wantEco=eco.load();rev=irRevision.load();ir=desiredIR;
     }
     if(block<=0) return {};
-    return makeConfiguration(fs,block,inputs,latency,want,cap,ir,epoch,rev);
+    return makeConfiguration(fs,block,inputs,latency,want,wantEco,cap,ir,epoch,rev);
 }
 bool Processor::configurationMatches(const Configuration& c) const noexcept
 {
     return c.epoch==requestEpoch.load() && c.cap==qualityCap.load() &&
-           c.wantStereo==stereo.load() && c.irRev==irRevision.load();
+           c.wantStereo==stereo.load() && c.wantEco==eco.load() && c.irRev==irRevision.load();
 }
 void Processor::retireConfiguration(Configuration* c) noexcept
 {
@@ -267,7 +271,7 @@ void Processor::configurationLoop()
     {
         collectRetiredConfigurations();collectRetired();
         const auto epoch=requestEpoch.load();
-        if(epoch!=attempted && (qualityPending()||stereoPending()))
+        if(epoch!=attempted && (modelPending()))
         {
             attempted=epoch;
             try
@@ -292,7 +296,7 @@ void Processor::applyConfiguration(Configuration* cfg) noexcept
     retireConfiguration(current);current=cfg;
     retire(active);retire(outgoing);outgoing=nullptr;
     active=current->preparedCabinet.release();fadePos=0;
-    appliedCap.store(cfg->cap);activeStereoRequest.store(cfg->wantStereo);
+    appliedCap.store(cfg->cap);activeStereoRequest.store(cfg->wantStereo);activeEco.store(cfg->wantEco);
     channelCount.store(cfg->count);factor.store(cfg->factor);ampIdle.store(false);
 }
 void Processor::maybeBeginTransition() noexcept
@@ -300,7 +304,7 @@ void Processor::maybeBeginTransition() noexcept
     if(phase!=SwitchPhase::Stable) return;
     auto* cfg=readyConfig.exchange(nullptr,std::memory_order_acq_rel);
     if(!cfg) return;
-    if(!configurationMatches(*cfg) || (!qualityPending()&&!stereoPending()))
+    if(!configurationMatches(*cfg) || (!modelPending()))
     { retireConfiguration(cfg);return; }
     staging=cfg;phase=SwitchPhase::Out;transitionRemaining=transitionSamples;
 }
@@ -319,13 +323,13 @@ void Processor::finishTransitionChunk(int n) noexcept
 }
 void Processor::activateOfflineRequest()
 {
-    if(!qualityPending()&&!stereoPending()&&phase==SwitchPhase::Stable) return;
+    if(!modelPending()&&phase==SwitchPhase::Stable) return;
     auto* cfg=readyConfig.exchange(nullptr,std::memory_order_acq_rel);
     if(cfg&&!configurationMatches(*cfg)) { retireConfiguration(cfg);cfg=nullptr; }
     if(!cfg && staging && configurationMatches(*staging)) { cfg=staging;staging=nullptr; }
     retireConfiguration(staging);staging=nullptr;
     phase=SwitchPhase::Stable;transitionRemaining=0;
-    if(!qualityPending()&&!stereoPending()) { retireConfiguration(cfg);return; }
+    if(!modelPending()) { retireConfiguration(cfg);return; }
     try
     {
         if(!cfg) cfg=buildDesiredConfiguration().release();
@@ -352,7 +356,7 @@ void Processor::prepareToPlay(double fs,int maxBlock)
         os.initProcessing(static_cast<size_t>(blockLimit));
         hostLatency=std::max(hostLatency,juce::roundToInt(os.getLatencyInSamples()));
     }
-    auto cfg=makeConfiguration(fs,blockLimit,inputChannels,hostLatency,stereo.load(),qualityCap.load(),
+    auto cfg=makeConfiguration(fs,blockLimit,inputChannels,hostLatency,stereo.load(),eco.load(),qualityCap.load(),
                                desiredIR,requestEpoch.load(),irRevision.load());
     applyConfiguration(cfg.release());
     cabScratch.setSize(inputChannels,blockLimit);
@@ -391,7 +395,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
         // Explicit offline processing is allowed to wait for preparation.
         // Never silently render the previous requested mode if preparation failed.
         activateOfflineRequest();
-        if(qualityPending()||stereoPending()) { b.clear();return; }
+        if(modelPending()) { b.clear();return; }
     }
     auto v=[](std::atomic<float>* f){return f->load(std::memory_order_relaxed);};
     vamp::AmpSim::Settings s;
@@ -505,6 +509,7 @@ void Processor::getStateInformation(juce::MemoryBlock& dst)
     auto tree=parameters.copyState();
     tree.setProperty("oversamplingCap",qualityCap.load(),nullptr);
     tree.setProperty("stereo",stereo.load(),nullptr);
+    tree.setProperty("ecoModel",eco.load(),nullptr);
     tree.setProperty("economy",qualityCap.load()!=8,nullptr); // old-build compatibility
     {
         const std::lock_guard<std::mutex> guard(control);
@@ -545,12 +550,14 @@ void Processor::setStateInformation(const void* data,int bytes)
     const int cap=static_cast<int>(tree.getProperty("oversamplingCap",oldCap));
     requestOversampling(cap==1?2:(cap==2||cap==4||cap==8?cap:oldCap)); // migrate rejected 1x experimental choice
     requestStereo(static_cast<bool>(tree.getProperty("stereo",false)));
+    requestEco(static_cast<bool>(tree.getProperty("ecoModel",false)));
     tree.removeProperty("irName",nullptr);
     tree.removeProperty("irRate",nullptr);
     tree.removeProperty("irData",nullptr);
     tree.removeProperty("economy",nullptr);
     tree.removeProperty("oversamplingCap",nullptr);
     tree.removeProperty("stereo",nullptr);
+    tree.removeProperty("ecoModel",nullptr);
     parameters.replaceState(tree);
     publishIR(std::move(ir));
 }

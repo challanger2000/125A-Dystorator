@@ -25,7 +25,7 @@ jobs:
       - name: Configure pinned JUCE 8.0.4
         run: cmake -S . -B build -A x64 -DDYSTORATOR_VST3=ON -DDYSTORATOR_JUCE_REFERENCE=ON
       - name: Build Windows x64
-        run: cmake --build build --config Release --target Dystorator_VST3 dystorator_host_test core_smoke math_precision solver_equivalence fault_recovery oversampling_policy idle_policy parity_probe stereo_worker_probe --parallel 2
+        run: cmake --build build --config Release --target Dystorator_VST3 dystorator_host_test core_smoke math_precision solver_equivalence fault_recovery eco_fault_recovery oversampling_policy idle_policy parity_probe stereo_worker_probe --parallel 2
       - name: Native core tests
         run: ctest --test-dir build -C Release --output-on-failure -E dystorator_host_test
       - name: Processor and GUI integration test
@@ -41,11 +41,11 @@ jobs:
         run: |
           & build/Release/stereo_worker_probe.exe | Tee-Object -FilePath package\\STEREO-WORKER.txt
           if ($LASTEXITCODE -ne 0) { throw 'Worker sample parity failed' }
-      - name: Compare DSP against v0.1.2 on this runner
+      - name: Compare Emulation against v0.1.4 on this runner
         shell: pwsh
         run: |
-          $base = Join-Path $env:RUNNER_TEMP 'dystorator-012'
-          git worktree add --detach $base 2379d16d075269f16cd0ae188dcd3620ecbe58fe
+          $base = Join-Path $env:RUNNER_TEMP 'dystorator-014'
+          git worktree add --detach $base 3f671aa7238ffbba5be4180b5bb682d791651008
           if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
           cmake -S $base -B "$base/build" -A x64
           if ($LASTEXITCODE -ne 0) { throw 'Baseline configure failed' }
@@ -53,6 +53,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
           python tests/core_cpu_compare.py "$base/build/Release/parity_probe.exe" "build/Release/parity_probe.exe" | Tee-Object -FilePath package\CPU-COMPARE.txt
           if ($LASTEXITCODE -ne 0) { throw 'Core parity gate failed' }
+      - name: Compare Eco versus Emulation on this runner
+        shell: pwsh
+        run: |
+          python tests/eco_compare.py build/Release/parity_probe.exe | Tee-Object -FilePath package\ECO-COMPARE.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Eco deviation gate failed' }
       - name: Assemble test package
         shell: pwsh
         run: |
@@ -68,7 +73,7 @@ jobs:
           Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: 125A-Dystorator-v0.1.4-Windows-x64-DEVELOPMENT
+          name: 125A-Dystorator-v0.1.5-Windows-x64-DEVELOPMENT
           path: package/
           if-no-files-found: error
           retention-days: 7

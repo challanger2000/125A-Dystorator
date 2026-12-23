@@ -47,6 +47,11 @@ public:
     int requestedOversampling() const noexcept { return qualityCap.load(); }
     void requestEconomy(bool b) noexcept { requestOversampling(b?4:8); }
     bool requestedEconomy() const noexcept { return requestedOversampling()==4; }
+    void requestEco(bool b) noexcept;
+    bool requestedEco() const noexcept { return eco.load(); }
+    bool ecoIsActive() const noexcept { return activeEco.load(); }
+    bool ecoPending() const noexcept { return requestedEco()!=ecoIsActive(); }
+    bool modelPending() const noexcept { return qualityPending()||stereoPending()||ecoPending(); }
     void requestStereo(bool b) noexcept;
     bool requestedStereo() const noexcept { return stereo.load(); }
     bool stereoIsActive() const noexcept { return channelCount.load()==2; }
@@ -82,7 +87,7 @@ private:
         float lastInput = 0.f;
         std::vector<float> compensation;
         size_t delayIndex=0;
-        void prepare(double, int, vamp::AmpQuality, int hostLatency);
+        void prepare(double, int, vamp::AmpQuality, int hostLatency, bool eco);
         void compensate(float*,int) noexcept;
         void pre(float*, int, float, bool, float, float);
         void post(float*, int, float);
@@ -108,7 +113,7 @@ private:
         std::array<std::unique_ptr<Channel>,2> channels;
         std::unique_ptr<Cabinet> preparedCabinet;
         int cap=4, count=1, factor=0;
-        bool wantStereo=false;
+        bool wantStereo=false, wantEco=false;
         uint64_t epoch=0, irRev=0;
         Configuration* next=nullptr;
     };
@@ -126,7 +131,7 @@ private:
     void wakeConfigurationWorker() noexcept;
     void stopConfigurationWorker();
     void configurationLoop();
-    std::unique_ptr<Configuration> makeConfiguration(double,int,int,int,bool,int,const IR&,uint64_t,uint64_t);
+    std::unique_ptr<Configuration> makeConfiguration(double,int,int,int,bool,bool,int,const IR&,uint64_t,uint64_t);
     std::unique_ptr<Configuration> buildDesiredConfiguration();
     bool configurationMatches(const Configuration&) const noexcept;
     void retireConfiguration(Configuration*) noexcept;
@@ -136,6 +141,7 @@ private:
     void maybeBeginTransition() noexcept;
     void finishTransitionChunk(int) noexcept;
     void activateOfflineRequest();
+    std::atomic<bool> eco{false},activeEco{false};
     std::atomic<bool> stereo{false}, activeStereoRequest{false}, ampIdle{false};
     std::atomic<int> factor{0}, qualityCap{4}, appliedCap{4}, channelCount{0};
     std::atomic<double> tailSeconds{3.0};

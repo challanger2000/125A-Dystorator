@@ -150,7 +150,7 @@ public:
             }
             // quadratic convergence: after a step this small the remaining error is ~step^2, so accept without
             // re-evaluating the tubes; the currents move along their linearisation to stay consistent with p
-            if (converged || (acceptSmallStep && maxStep < kPlateStepTol))
+            if (converged || (acceptSmallStep && maxStep < (ecoMode ? 0.3 : kPlateStepTol)))
             {
                 for (int t = 0; t < NT; ++t)
                 {
@@ -218,6 +218,13 @@ public:
         dk.finish (i);
         for (int t = 0; t < NT; ++t) plateI[t] = i[2 * t];
         return true;
+    }
+
+    void setEcoMode(bool on)
+    {
+        ecoMode=on;
+        for(auto& tube:triode) tube.eco=on;
+        if(on){double sp,sig;ecoSoftplus(0.,sp,sig);}
     }
 
     // tone-regression reference renders: 1000x tighter residual, no early step acceptance, untabulated Koren
@@ -304,7 +311,7 @@ private:
             const int pk = 2 * t, gk = pk + 1;
             double ip, dvpk, dvgk, ig, dig;
             triode[t].eval (p[pk], p[gk] + vn[t], ip, dvpk, dvgk); // the tube's noise acts like a grid voltage
-            gridCurrent (p[gk], ig, dig);
+            gridCurrent (p[gk], ig, dig, ecoMode && !triode[t].exact);
             i[pk] = ip; d[pk][0] = dvpk; d[pk][1] = dvgk;
             i[gk] = ig; d[gk][0] = 0.0;  d[gk][1] = dig;
         }
@@ -325,7 +332,7 @@ private:
     // an unconverged solve is kept up to this residual (V): 10 mV, ~500x the tolerance, still inaudible
     static constexpr double kAcceptResidual = 1e-2;
     double resTol = 2e-5;
-    bool acceptSmallStep = true;
+    bool acceptSmallStep = true, ecoMode=false;
 
     KorenTriode triode[NT]; // one per tube: their variations (setTubeVariation) differ
     TubeNoise tubeNoise[NT];

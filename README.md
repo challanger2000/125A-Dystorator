@@ -2,11 +2,11 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Development VST3 (0.1.4; Windows x64 only)
+## Development VST3 (0.1.5; Windows x64 only)
 
-A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. The MONO/STEREO buttons are persisted preparation-time choices. Mono uses one amp, averaging stereo input and duplicating it to a stereo output; Stereo independently processes L and R on a stereo input/output layout, matching two mono amps. A mono-input layout always uses one amp. Select Draft 2x, Economy 4x (default) or Reference 8x (original rate policy) as the maximum oversampling factor; actual factor follows host sample rate. Both choices apply on the next host preparation, never in the audio callback. 2x trades fidelity for CPU and is intended for work-in-progress listening. 1x was evaluated but rejected, and is not exposed or processed in the plugin. On literal zero input each nonlinear circuit sleeps independently after two seconds and a sufficiently quiet amp tail; the cabinet continues to run.
+A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. The MONO/STEREO buttons are persisted independent choices. Mono uses one amp, averaging stereo input and duplicating it to a stereo output; Stereo independently processes L and R on a stereo input/output layout, matching two mono amps. A mono-input layout always uses one amp. Select Draft 2x, Standard 4x (default) or Reference 8x (original rate policy) as the maximum oversampling factor; actual factor follows host sample rate. All three choices prepare a new configuration in the background and switch at constant host latency. 2x trades fidelity for CPU and is intended for work-in-progress listening. 1x was evaluated but rejected, and is not exposed or processed in the plugin. On literal zero input each nonlinear circuit sleeps independently after two seconds and a sufficiently quiet amp tail; the cabinet continues to run.
 
-The original component equations and PCM processing are unchanged from 0.0.3. Removed stages (multiband loop gate, transpose, 1176, 10-band EQ, phaser, delay, reverb) are not present. VST3 wrapper and distinct GUI are development-only; no Studio One validation or release claim.
+Emulation preserves v0.1.4 component calculations. Eco uses faster approximations of the same network. Removed stages (multiband loop gate, transpose, 1176, 10-band EQ, phaser, delay, reverb) are not present. VST3 wrapper and distinct GUI are development-only; no Studio One validation or release claim.
 
 - [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md)
 - [Oversampling measurements](docs/OVERSAMPLING-20261223.md)
@@ -36,3 +36,6 @@ Previous circuit kernel optimization (v0.1.2): [CPU-KERNELS-20261223.md](docs/CP
 Stereo routing and selectable preview quality (introduced in v0.1.3): [STEREO-QUALITY-20261223.md](docs/STEREO-QUALITY-20261223.md).
 
 - Live switching and real-time deadline investigation: [LIVE-SWITCH-20261223.md](docs/LIVE-SWITCH-20261223.md).
+
+### v0.1.5 Eco circuit (experimental)
+Separate Eco/Emulation selection; Emulation preserves v0.1.4, Eco uses approximated device evaluation and a relaxed final Newton-step acceptance threshold. All circuit components and controls remain. Oversampling and channel mode are independent. See docs/ECO-CIRCUIT-20261223.md.

@@ -38,7 +38,7 @@ public:
 
     // Quality is selected only at prepare, never in the audio callback.
     // Re-prepare invalidates circuit history and may change host latency.
-    void prepare (double sampleRate, int maxBlock, AmpQuality quality = AmpQuality::Reference)
+    void prepare (double sampleRate, int maxBlock, AmpQuality quality = AmpQuality::Reference, bool eco = false)
     {
         const int stages = ampOversamplingStages (sampleRate, quality);
         oversamplingFactor = 1 << stages;
@@ -53,6 +53,8 @@ public:
         preamp.setChannelTrims (kChannelPost[0], kChannelPost[1], kChannelPost[2]); // applied inside the switch crossfade
         // the tubes of the last block (or nominal): settled with them
         const auto tubes = TubeSet::make (tubeSetApplied);
+        preamp.setEcoMode (eco);
+        power.setEcoMode (eco);
         preamp.setTubeSet (tubes);
         power.setTubeSet (tubes);
         preamp.prepare (osRate);
