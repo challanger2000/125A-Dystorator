@@ -2,9 +2,9 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Clean DSP baseline (0.0.1, not a VST3 yet)
+## Precision-first DSP development (0.0.2, not a VST3 yet)
 
-Retained: Clean/Blue/Red preamp, power amp and supply, gain and tone controls, Precision Drive and TS9, single-band input gate, built-in cabinet filter and cabinet IR loudness-matching utilities. The original JUCE amp wrapper remains an 8x reference at 44.1 kHz; its oversampling and physical solver are not optimized in this commit.
+Retained: Clean/Blue/Red preamp, power amp and supply, gain and tone controls, Precision Drive and TS9, single-band input gate, built-in cabinet filter and cabinet IR loudness-matching utilities. The original JUCE amp wrapper remains an 8x reference at 44.1 kHz; its oversampling, circuit equations, component values and Newton convergence criteria remain unchanged. The solver arithmetic is reorganized without changing operation order, and two fixed-exponent powers use a high-precision table. See [CPU optimization measurements](docs/PRECISION-FIRST-20261223.md).
 
 Removed from the working tree: loop multiband gate, transpose, 1176, 10-band EQ, phaser, delay, reverb, old plugin shell and GUI. Full original reference is preserved in the saved source archive; previous Dystorator history is on the archive branch. The IR loader, final plugin host/state/presets, stereo processing, GUI and selectable quality modes are planned, not implemented in this new branch.
 
@@ -21,6 +21,6 @@ The original NAM comparison utilities require separately obtained NAM captures, 
 
 Derived from [SteveAsAConstant/djenty-donkey](https://github.com/SteveAsAConstant/djenty-donkey) version 1.0.0, originally licensed under GNU AGPLv3. Copyright in original work remains with its original authors. The repository link may no longer be publicly accessible. The source archive's README stated GNU AGPLv3; its source-file inventory did not contain a standalone LICENSE file, so an unmodified GNU AGPLv3 license text accompanies this branch. See [LICENSE](LICENSE) and [original third-party notices](installer/THIRD-PARTY-NOTICES.txt).
 
-Original amp, pedal, cabinet and circuit reference files are retained unchanged, except extraction of the input gate class into its own header and removal of the loop gate test from the optional amp-path test. No original GUI or artwork is reused here.
+The original amp and other component models are the basis of this development. The initial clean baseline is commit `a90cfcc6f8b3fb86445f751c3efb52570472e25b`; subsequent solver/math changes and validation are documented. No original GUI or artwork is reused here.
 
 5150, 6505, Peavey, EVH, Precision Drive, Ibanez and TS9 are trademarks of their respective owners; the project is not affiliated with or endorsed by them.

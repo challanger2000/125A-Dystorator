@@ -36,7 +36,7 @@ struct KorenPentode
     static Screen screenTerms (double vg2k)
     {
         // scale = 2/kg1 (vg2k/kp)^ex; vg2k <= 0 -> no plate current (as Koren's E1 <= 0)
-        return { vg2k, 1.0 / vg2k, vg2k > 0.0 ? 2.0 / kg1 * std::exp (ex * std::log (vg2k / kp)) : 0.0 };
+        return { vg2k, 1.0 / vg2k, vg2k > 0.0 ? 2.0 / kg1 * FastPositivePower<1>::eval (vg2k / kp) : 0.0 };
     }
 
     // plate current of ONE tube and its derivatives w.r.t. Vpk and Vg1k
@@ -111,8 +111,9 @@ struct KorenPentode
         const double b = vg2k / mu + vg1k;
         const double x = kp * (1.0 / mu + vg1k / vg2k);
         const double sp = x > 30.0 ? x : (x < -30.0 ? std::exp (x) : std::log1p (std::exp (x)));
-        const double base = 2.0 / kg1 * std::exp (ex * std::log (vg2k / kp * sp)); // pow (., ex), faster (log (0) -> 0)
-        return currentScale * ((b > 0.0 ? std::exp (ex * std::log (b)) / kg2 : 0.0) + base * (1.5707963267948966 - std::atan (vpk / kvb)));
+        const double v = vg2k / kp * sp;
+        const double base = 2.0 / kg1 * (exact ? std::exp (ex * std::log (v)) : FastPositivePower<1>::eval (v)); // pow (., ex), faster (log (0) -> 0)
+        return currentScale * ((b > 0.0 ? (exact ? std::exp (ex * std::log (b)) : FastPositivePower<1>::eval(b)) / kg2 : 0.0) + base * (1.5707963267948966 - std::atan (vpk / kvb)));
     }
 };
 
@@ -272,6 +273,7 @@ public:
 
     void prepare (double sampleRate)
     {
+        FastPositivePower<0>::prepare(); FastPositivePower<1>::prepare();
         fs = sampleRate;
         T = 1.0 / fs;
         dk.prepare (fs);
@@ -414,11 +416,11 @@ public:
             evalDevices (i, d);
 
             double rhs[kPorts], maxF = 0.0; // -F
+            double Ki[kPorts];
+            portMatrixTimesCurrent<kPorts> (K.data(), i, Ki);
             for (int r = 0; r < kPorts; ++r)
             {
-                double Ki = 0.0;
-                for (int k = 0; k < kPorts; ++k) Ki += K[(size_t) r * kPorts + k] * i[k];
-                const double F = p[r] - p0[(size_t) r] - Ki;
+                const double F = p[r] - p0[(size_t) r] - Ki[r];
                 maxF = std::max (maxF, std::abs (F) * (r % 2 == 0 ? 1.0 : 10.0)); // grids 10x stricter
                 rhs[r] = -F;
             }

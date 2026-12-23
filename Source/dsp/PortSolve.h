@@ -3,6 +3,25 @@
 
 namespace vamp
 {
+// Keep each residual dot product in its original sequential accumulation
+// order, but let the CPU overlap independent rows.
+template<int M>
+inline void portMatrixTimesCurrent(const double* K,const double (&i)[M],double (&Ki)[M])
+{
+    int r=0;
+    for(;r+4<=M;r+=4)
+    {
+        const double* k0=K+r*M;
+        const double* k1=k0+M;
+        const double* k2=k1+M;
+        const double* k3=k2+M;
+        double a=0.0,b=0.0,c=0.0,d=0.0;
+        for(int k=0;k<M;++k){const double v=i[k];a+=k0[k]*v;b+=k1[k]*v;c+=k2[k]*v;d+=k3[k]*v;}
+        Ki[r]=a;Ki[r+1]=b;Ki[r+2]=c;Ki[r+3]=d;
+    }
+    for(;r<M;++r){double a=0.0;for(int k=0;k<M;++k)a+=K[r*M+k]*i[k];Ki[r]=a;}
+}
+
 // Newton step of the DK port equations  p = p0 + K i(p)  for devices in pairs of ports, as the tubes here: port 2t
 // carries a current depending on ports 2t and 2t+1 (plate: Vpk, Vgk), port 2t+1 one depending on itself only (grid).
 // With D = dI/dp, block-diagonal 2 x 2 per device ([[d[2t][0], d[2t][1]], [0, d[2t+1][1]]]), the step solves
@@ -44,6 +63,29 @@ inline bool solvePortStep (const double* K, const double (&d)[M][2], const doubl
     }
 }
 
+// Specialize the small Gaussian-elimination steps on the column as well
+// as the dimension. Pivot choice, multiplication/addition and summation order
+// are unchanged; constant trip counts allow the compiler to unroll/vectorize.
+template<int col, int n>
+inline bool eliminatePortColumn(double (&a)[n][n+1], double (&invPivot)[n])
+{
+    int piv=col;
+    for(int x=col+1;x<n;++x)
+        if(std::abs(a[x][col])>std::abs(a[piv][col])) piv=x;
+    if(std::abs(a[piv][col])<1e-300) return false;
+    if(piv!=col)
+        for(int j=col;j<=n;++j) { const double t=a[col][j]; a[col][j]=a[piv][j]; a[piv][j]=t; }
+    invPivot[col]=1.0/a[col][col];
+    for(int x=col+1;x<n;++x)
+    {
+        const double f=a[x][col]*invPivot[col];
+        if(f==0.0) continue;
+        for(int j=col+1;j<=n;++j) a[x][j]-=f*a[col][j];
+    }
+    if constexpr(col+1<n) return eliminatePortColumn<col+1,n>(a,invPivot);
+    return true;
+}
+
 template <int M, int n>
 inline bool solvePortStepN (const double* K, const double (&d)[M][2], const double (&r)[M], const int* act, double (&dp)[M])
 {
@@ -71,20 +113,27 @@ inline bool solvePortStepN (const double* K, const double (&d)[M][2], const doub
 
     double q[n];
     double invPivot[n];
-    for (int col = 0; col < n; ++col)
+    if constexpr(n>=4 && n<=8)
     {
-        int piv = col;
-        for (int x = col + 1; x < n; ++x)
-            if (std::abs (a[x][col]) > std::abs (a[piv][col])) piv = x;
-        if (std::abs (a[piv][col]) < 1e-300) return false;
-        if (piv != col)
-            for (int j = col; j <= n; ++j) { const double t = a[col][j]; a[col][j] = a[piv][j]; a[piv][j] = t; }
-        invPivot[col] = 1.0 / a[col][col];
-        for (int x = col + 1; x < n; ++x)
+        if(!eliminatePortColumn<0,n>(a,invPivot)) return false;
+    }
+    else
+    {
+        for (int col = 0; col < n; ++col)
         {
-            const double f = a[x][col] * invPivot[col];
-            if (f == 0.0) continue;
-            for (int j = col + 1; j <= n; ++j) a[x][j] -= f * a[col][j];
+            int piv = col;
+            for (int x = col + 1; x < n; ++x)
+                if (std::abs (a[x][col]) > std::abs (a[piv][col])) piv = x;
+            if (std::abs (a[piv][col]) < 1e-300) return false;
+            if (piv != col)
+                for (int j = col; j <= n; ++j) { const double t = a[col][j]; a[col][j] = a[piv][j]; a[piv][j] = t; }
+            invPivot[col] = 1.0 / a[col][col];
+            for (int x = col + 1; x < n; ++x)
+            {
+                const double f = a[x][col] * invPivot[col];
+                if (f == 0.0) continue;
+                for (int j = col + 1; j <= n; ++j) a[x][j] -= f * a[col][j];
+            }
         }
     }
     for (int x = n - 1; x >= 0; --x)
@@ -94,12 +143,28 @@ inline bool solvePortStepN (const double* K, const double (&d)[M][2], const doub
         q[x] = s * invPivot[x];
     }
 
-    for (int k = 0; k < M; ++k)
+    // Independent accumulation chains; each row still visits active ports in
+    // the identical order (no cross-row reductions or fused operations).
+    int k=0;
+    for (; k+4<=M; k+=4)
     {
-        const double* Kk = K + k * M;
-        double s = r[k];
-        for (int y = 0; y < n; ++y) s += Kk[act[y]] * q[y];
-        dp[k] = s;
+        const double* k0=K+k*M;
+        const double* k1=k0+M;
+        const double* k2=k1+M;
+        const double* k3=k2+M;
+        double s0=r[k], s1=r[k+1], s2=r[k+2], s3=r[k+3];
+        for(int y=0;y<n;++y)
+        {
+            const int a=act[y]; const double v=q[y];
+            s0+=k0[a]*v; s1+=k1[a]*v; s2+=k2[a]*v; s3+=k3[a]*v;
+        }
+        dp[k]=s0; dp[k+1]=s1; dp[k+2]=s2; dp[k+3]=s3;
+    }
+    for (; k<M; ++k)
+    {
+        const double* Kk=K+k*M; double s=r[k];
+        for(int y=0;y<n;++y) s+=Kk[act[y]]*q[y];
+        dp[k]=s;
     }
     return true;
 }

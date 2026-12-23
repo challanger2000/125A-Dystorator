@@ -55,6 +55,7 @@ public:
     // DC operating point with the grids at 0 V: port guesses and the Miller capacitances
     void initDC (const double (&vk)[NT], const double (&vp)[NT], double sampleRate)
     {
+        FastPositivePower<0>::prepare();
         for (int t = 0; t < NT; ++t)
         {
             dk.setCapVoltage (tube[t].cgk, -vk[t]);
@@ -112,11 +113,11 @@ public:
             evalDevices (i, d);
 
             double rhs[M], maxF = 0.0; // -F
+            double Ki[M];
+            portMatrixTimesCurrent<M> (K.data(), i, Ki);
             for (int r = 0; r < M; ++r)
             {
-                double Ki = 0.0;
-                for (int k = 0; k < M; ++k) Ki += K[(size_t) r * M + k] * i[k];
-                const double F = p[r] - p0[(size_t) r] - Ki;
+                const double F = p[r] - p0[(size_t) r] - Ki[r];
                 maxF = std::max (maxF, std::abs (F) * (r % 2 == 0 ? 1.0 : 10.0)); // grids 10x stricter
                 rhs[r] = -F;
             }

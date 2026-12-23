@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include "FastPositivePower.h"
 
 namespace vamp
 {
@@ -85,7 +86,7 @@ struct KorenTriode
         if (vpk <= 0.0) { ip = 0.0; dVpk = 0.0; dVgk = 0.0; return; }
         constexpr double invKp = 1.0 / kp;
         const double r = vpk * invKp;
-        const double rp = std::exp ((ex - 1.0) * std::log (r)); // (vpk/kp)^(ex-1)
+        const double rp = FastPositivePower<0>::eval (r); // (vpk/kp)^(ex-1)
         const double invS = 1.0 / std::sqrt (kvb + vpk * vpk);
         const double x = kpOverMu + kp * vgk * invS;
 
@@ -171,6 +172,7 @@ public:
     void configure (const TriodeConfig& c, double sampleRate)
     {
         KorenTriode::softplusPow(); // builds the table on first use: here, not on the audio thread
+        FastPositivePower<0>::prepare();
         cfg = c;
         T = 1.0 / sampleRate;
         maxHeldRun = std::max (1, (int) (1e-3 * sampleRate));
