@@ -72,12 +72,12 @@ Editor::Editor(Processor& p):AudioProcessorEditor(p),processor(p)
     quality.addItem("Draft 2x",2);quality.addItem("Economy 4x",4);quality.addItem("Reference 8x",8);
     quality.setSelectedId(processor.requestedOversampling(),juce::dontSendNotification);
     quality.onChange=[this]{processor.requestOversampling(quality.getSelectedId());timerCallback();};
-    quality.setTooltip("Maximum oversampling. Low settings are for drafting; Reference preserves the original rate. Reactivate the plugin to apply.");
+    quality.setTooltip("Maximum oversampling. Low settings are for drafting; Reference preserves the original rate. Switches during playback after background preparation.");
     addAndMakeVisible(mono);addAndMakeVisible(stereo);
     mono.onClick=[this]{processor.requestStereo(false);timerCallback();};
     stereo.onClick=[this]{processor.requestStereo(true);timerCallback();};
-    mono.setTooltip("One amp; averages L/R on a stereo input bus. Reactivate to apply.");
-    stereo.setTooltip("Independent left/right amps on a stereo input bus. Reactivate to apply.");
+    mono.setTooltip("One amp; averages L/R on a stereo input bus. Switches during playback.");
+    stereo.setTooltip("Independent left/right amps on a stereo input bus. Switches during playback.");
     addAndMakeVisible(quality);
     for(auto* l:{&qualityStatus,&irLabel,&errorLabel}) {labelStyle(*l,text);addAndMakeVisible(*l);}
     irLabel.setJustificationType(juce::Justification::centredLeft);
@@ -170,7 +170,7 @@ void Editor::paint(juce::Graphics& g)
     panel({18,290,244,170},"INPUT / GATE");panel({267,290,317,170},"OVERDRIVE");panel({589,290,343,170},"CABINET / OUTPUT");
     g.setColour(trim);g.drawVerticalLine(822,319.f,447.f);
     meter(g,{24,463,230,21},inputLevel,"IN");meter(g,{696,463,230,21},outputLevel,"OUT");
-    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.3  |  Development build",320,464,310,20,juce::Justification::centred);
+    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.4  |  Development build",320,464,310,20,juce::Justification::centred);
 }
 void Editor::timerCallback()
 {
@@ -184,7 +184,8 @@ void Editor::timerCallback()
     auto status=applied>0?"Active "+juce::String(applied)+"x":juce::String("Inactive");
     const bool pending=processor.qualityPending()||processor.stereoPending();
     if(applied>0) status+=processor.stereoIsActive()?" S":" M";
-    if(pending)status+="\nReactivate";
+    if(processor.configurationFailed())status+="\nSwitch failed";
+    else if(pending)status+="\nSwitching";
     else if(processor.isAmpIdle())status+="\nIdle";
     else if(applied>0 && processor.requestedStereo()&&!processor.stereoIsActive())status+="\nMono bus";
     qualityStatus.setText(status,juce::dontSendNotification);

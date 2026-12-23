@@ -3,6 +3,8 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstring>
 #include <limits>
+#include <chrono>
+#include <stdexcept>
 
 namespace dyst
 {
@@ -28,14 +30,25 @@ bool Processor::isBusesLayoutSupported(const BusesLayout& l) const
         || (in==juce::AudioChannelSet::stereo() && out==juce::AudioChannelSet::stereo());
 }
 
-void Processor::Channel::prepare(double rate,int block,vamp::AmpQuality quality)
+void Processor::Channel::prepare(double rate,int block,vamp::AmpQuality quality,int latency)
 {
     amp.prepare(rate,block,quality);
+    compensation.assign(static_cast<size_t>(std::max(0,latency-amp.getLatencySamples())),0.f);
+    delayIndex=0;
     idle.prepare(rate); haveSettings=false;
     gate.prepare(rate);
     const juce::dsp::ProcessSpec spec{rate,static_cast<juce::uint32>(block),1};
     input.prepare(spec); output.prepare(spec);
     input.setRampDurationSeconds(.05); output.setRampDurationSeconds(.05);
+}
+void Processor::Channel::compensate(float* x,int n) noexcept
+{
+    if(compensation.empty()) return;
+    for(int i=0;i<n;++i)
+    {
+        const float v=x[i]; x[i]=compensation[delayIndex]; compensation[delayIndex]=v;
+        if(++delayIndex==compensation.size()) delayIndex=0;
+    }
 }
 void Processor::Channel::pre(float* x,int n,float db,bool on,float threshold,float release)
 {
@@ -156,10 +169,16 @@ void Processor::publishIR(IR ir)
 {
     const std::lock_guard<std::mutex> guard(control);
     std::unique_ptr<Cabinet> replacement;
-    if(blockLimit>0) replacement=std::make_unique<Cabinet>(ir,rate,blockLimit,nChannels);
+    if(blockLimit>0) replacement=std::make_unique<Cabinet>(ir,rate,blockLimit,inputChannels);
     tailSeconds.store(ir.samples.empty()?3.0:std::max(3.0,static_cast<double>(ir.samples.size())/ir.rate+3.0));
     desiredIR=std::move(ir);
-    if(replacement) delete pending.exchange(replacement.release(),std::memory_order_acq_rel);
+    const auto revision=irRevision.fetch_add(1)+1;
+    if(replacement)
+    {
+        replacement->revision=revision;
+        delete pending.exchange(replacement.release(),std::memory_order_acq_rel);
+    }
+    wakeConfigurationWorker();
     collectRetired();
 }
 void Processor::beginCabinetChange() noexcept
@@ -167,39 +186,190 @@ void Processor::beginCabinetChange() noexcept
     if(outgoing) return;
     if(auto* next=pending.exchange(nullptr,std::memory_order_acq_rel))
     {
+        if(active && next->revision<=active->revision) { retire(next); return; }
         outgoing=active; active=next; fadePos=0;
     }
 }
 
+void Processor::wakeConfigurationWorker() noexcept
+{
+    switchError.store(false);
+    requestEpoch.fetch_add(1);
+    workerWake.notify_one();
+}
+void Processor::requestOversampling(int cap) noexcept
+{
+    if((cap==2||cap==4||cap==8) && qualityCap.exchange(cap)!=cap) wakeConfigurationWorker();
+}
+void Processor::requestStereo(bool b) noexcept
+{
+    if(stereo.exchange(b)!=b) wakeConfigurationWorker();
+}
+std::unique_ptr<Processor::Configuration> Processor::makeConfiguration(
+    double fs,int block,int inputs,int latency,bool wantStereo,int cap,const IR& ir,uint64_t epoch,uint64_t rev)
+{
+    auto cfg=std::make_unique<Configuration>();
+    cfg->cap=cap; cfg->wantStereo=wantStereo;cfg->count=wantStereo&&inputs==2?2:1;
+    cfg->epoch=epoch;cfg->irRev=rev;
+    for(int i=0;i<cfg->count;++i)
+    {
+        cfg->channels[i]=std::make_unique<Channel>();
+        cfg->channels[i]->prepare(fs,block,static_cast<vamp::AmpQuality>(cap),latency);
+    }
+    cfg->factor=cfg->channels[0]->amp.getOversamplingFactor();
+    cfg->preparedCabinet=std::make_unique<Cabinet>(ir,fs,block,inputs);
+    cfg->preparedCabinet->revision=rev;
+    return cfg;
+}
+std::unique_ptr<Processor::Configuration> Processor::buildDesiredConfiguration()
+{
+    double fs;int block,inputs,latency,cap;bool want;uint64_t epoch,rev;IR ir;
+    {
+        const std::lock_guard<std::mutex> guard(control);
+        fs=rate;block=blockLimit;inputs=inputChannels;latency=hostLatency;
+        epoch=requestEpoch.load();cap=qualityCap.load();want=stereo.load();rev=irRevision.load();ir=desiredIR;
+    }
+    if(block<=0) return {};
+    return makeConfiguration(fs,block,inputs,latency,want,cap,ir,epoch,rev);
+}
+bool Processor::configurationMatches(const Configuration& c) const noexcept
+{
+    return c.epoch==requestEpoch.load() && c.cap==qualityCap.load() &&
+           c.wantStereo==stereo.load() && c.irRev==irRevision.load();
+}
+void Processor::retireConfiguration(Configuration* c) noexcept
+{
+    if(!c) return;
+    auto* head=retiredConfig.load(std::memory_order_relaxed);
+    do { c->next=head; } while(!retiredConfig.compare_exchange_weak(head,c,std::memory_order_release,std::memory_order_relaxed));
+}
+void Processor::collectRetiredConfigurations() noexcept
+{
+    auto* c=retiredConfig.exchange(nullptr,std::memory_order_acquire);
+    while(c) { auto* next=c->next;delete c;c=next; }
+}
+void Processor::cleanupConfigurations() noexcept
+{
+    delete readyConfig.exchange(nullptr);
+    delete current;current=nullptr;
+    delete staging;staging=nullptr;
+    collectRetiredConfigurations();
+}
+void Processor::stopConfigurationWorker()
+{
+    stopWorker.store(true);workerWake.notify_one();
+    if(configWorker.joinable()) configWorker.join();
+}
+void Processor::configurationLoop()
+{
+    uint64_t attempted=std::numeric_limits<uint64_t>::max();
+    while(!stopWorker.load())
+    {
+        collectRetiredConfigurations();collectRetired();
+        const auto epoch=requestEpoch.load();
+        if(epoch!=attempted && (qualityPending()||stereoPending()))
+        {
+            attempted=epoch;
+            try
+            {
+                auto cfg=buildDesiredConfiguration();
+                if(cfg && !stopWorker.load() && configurationMatches(*cfg))
+                {
+                    attempted=cfg->epoch;
+                    delete readyConfig.exchange(cfg.release(),std::memory_order_acq_rel);
+                }
+            }
+            catch(...) { if(epoch==requestEpoch.load()) switchError.store(true); }
+        }
+        // No notification or interaction with the worker from processBlock.
+        std::unique_lock<std::mutex> lock(workerWaitMutex);
+        workerWake.wait_for(lock,std::chrono::milliseconds(12));
+    }
+    collectRetiredConfigurations();collectRetired();
+}
+void Processor::applyConfiguration(Configuration* cfg) noexcept
+{
+    retireConfiguration(current);current=cfg;
+    retire(active);retire(outgoing);outgoing=nullptr;
+    active=current->preparedCabinet.release();fadePos=0;
+    appliedCap.store(cfg->cap);activeStereoRequest.store(cfg->wantStereo);
+    channelCount.store(cfg->count);factor.store(cfg->factor);ampIdle.store(false);
+}
+void Processor::maybeBeginTransition() noexcept
+{
+    if(phase!=SwitchPhase::Stable) return;
+    auto* cfg=readyConfig.exchange(nullptr,std::memory_order_acq_rel);
+    if(!cfg) return;
+    if(!configurationMatches(*cfg) || (!qualityPending()&&!stereoPending()))
+    { retireConfiguration(cfg);return; }
+    staging=cfg;phase=SwitchPhase::Out;transitionRemaining=transitionSamples;
+}
+void Processor::finishTransitionChunk(int n) noexcept
+{
+    if(phase==SwitchPhase::Stable) return;
+    transitionRemaining-=n;
+    if(transitionRemaining>0) return;
+    if(phase==SwitchPhase::Out)
+    {
+        if(configurationMatches(*staging)) applyConfiguration(staging);
+        else retireConfiguration(staging);
+        staging=nullptr;phase=SwitchPhase::In;transitionRemaining=transitionSamples;
+    }
+    else phase=SwitchPhase::Stable;
+}
+void Processor::activateOfflineRequest()
+{
+    if(!qualityPending()&&!stereoPending()&&phase==SwitchPhase::Stable) return;
+    auto* cfg=readyConfig.exchange(nullptr,std::memory_order_acq_rel);
+    if(cfg&&!configurationMatches(*cfg)) { retireConfiguration(cfg);cfg=nullptr; }
+    if(!cfg && staging && configurationMatches(*staging)) { cfg=staging;staging=nullptr; }
+    retireConfiguration(staging);staging=nullptr;
+    phase=SwitchPhase::Stable;transitionRemaining=0;
+    if(!qualityPending()&&!stereoPending()) { retireConfiguration(cfg);return; }
+    try
+    {
+        if(!cfg) cfg=buildDesiredConfiguration().release();
+        if(cfg && configurationMatches(*cfg)) { applyConfiguration(cfg);switchError.store(false); }
+        else { retireConfiguration(cfg);switchError.store(true); }
+    }
+    catch(...) { retireConfiguration(cfg);switchError.store(true); }
+}
 void Processor::prepareToPlay(double fs,int maxBlock)
 {
+    stopConfigurationWorker();
     const std::lock_guard<std::mutex> guard(control);
-    cleanupCabinets();
-    rate=fs; blockLimit=std::max(1,maxBlock);
+    cleanupConfigurations();cleanupCabinets();
+    rate=fs;blockLimit=std::max(1,maxBlock);
     inputChannels=std::clamp(getMainBusNumInputChannels(),1,2);
-    const bool wantStereo=stereo.load();
-    nChannels=wantStereo && inputChannels==2 ? 2 : 1;
-    const int cap=qualityCap.load();
-    const auto quality=static_cast<vamp::AmpQuality>(cap);
-    for(int c=0;c<2;++c)
+    // Use the same JUCE filter topology and rounding as AmpSim. Keeping
+    // reported latency constant avoids host PDC changes while playing.
+    hostLatency=0;
+    for(int cap:{2,4,8})
     {
-        channels[c].reset();
-        if(c<nChannels) { channels[c]=std::make_unique<Channel>(); channels[c]->prepare(fs,blockLimit,quality); }
+        const int stages=vamp::ampOversamplingStages(fs,static_cast<vamp::AmpQuality>(cap));
+        juce::dsp::Oversampling<float> os(1,static_cast<size_t>(stages),
+            juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR,true,false);
+        os.initProcessing(static_cast<size_t>(blockLimit));
+        hostLatency=std::max(hostLatency,juce::roundToInt(os.getLatencyInSamples()));
     }
-    active=new Cabinet(desiredIR,rate,blockLimit,nChannels);
-    cabScratch.setSize(nChannels,blockLimit);
-    fadeSamples=std::max(1,juce::roundToInt(.015*rate)); fadePos=0;
-    appliedCap.store(cap); activeStereoRequest.store(wantStereo);
-    channelCount.store(nChannels); factor.store(channels[0]->amp.getOversamplingFactor());
-    setLatencySamples(channels[0]->amp.getLatencySamples()); // zero-latency convolution
-    inputPeak=0.f; outputPeak=0.f; ampIdle.store(false);
+    auto cfg=makeConfiguration(fs,blockLimit,inputChannels,hostLatency,stereo.load(),qualityCap.load(),
+                               desiredIR,requestEpoch.load(),irRevision.load());
+    applyConfiguration(cfg.release());
+    cabScratch.setSize(inputChannels,blockLimit);
+    fadeSamples=std::max(1,juce::roundToInt(.015*rate));fadePos=0;
+    transitionSamples=std::max(1,juce::roundToInt(.006*rate));
+    phase=SwitchPhase::Stable;transitionRemaining=0;
+    setLatencySamples(hostLatency);
+    inputPeak=0.f;outputPeak=0.f;
+    switchError.store(false);stopWorker.store(false);
+    configWorker=std::thread([this]{configurationLoop();});
 }
 void Processor::releaseResources()
 {
+    stopConfigurationWorker();
     const std::lock_guard<std::mutex> guard(control);
-    blockLimit=0; factor.store(0); channelCount.store(0); ampIdle.store(false);
-    cleanupCabinets();
-    for(auto& c:channels) c.reset();
+    blockLimit=0;factor.store(0);channelCount.store(0);ampIdle.store(false);
+    cleanupConfigurations();cleanupCabinets();
     cabScratch.setSize(0,0);
 }
 void Processor::peak(std::atomic<float>& dst,const float* x,int n) noexcept
@@ -214,8 +384,15 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
     midi.clear();
     if(blockLimit<=0 || !active) { b.clear(); return; }
     const int length=b.getNumSamples(), outs=std::min(b.getNumChannels(),getTotalNumOutputChannels());
-    const int ins=nChannels;
-    if(ins<1 || outs<1 || b.getNumChannels()<inputChannels || b.getNumChannels()<ins) { b.clear(); return; }
+    if(!current || outs<1 || b.getNumChannels()<inputChannels) { b.clear(); return; }
+    const bool offline=isNonRealtime();
+    if(offline)
+    {
+        // Explicit offline processing is allowed to wait for preparation.
+        // Never silently render the previous requested mode if preparation failed.
+        activateOfflineRequest();
+        if(qualityPending()||stereoPending()) { b.clear();return; }
+    }
     auto v=[](std::atomic<float>* f){return f->load(std::memory_order_relaxed);};
     vamp::AmpSim::Settings s;
     s.channel=juce::roundToInt(v(p.channel)); s.bright=v(p.bright)>.5f; s.crunch=v(p.crunch)>.5f; s.noise=v(p.noise)>.5f;
@@ -225,11 +402,14 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
     s.boostLevel=v(p.boostLevel)*.1f; s.boostAttack=juce::roundToInt(v(p.boostAttack))-1; s.boostModel=juce::roundToInt(v(p.boostModel));
     const auto inDb=v(p.inGain), outDb=v(p.outGain), threshold=v(p.gateThresh), release=v(p.gateRelease);
     const bool gateOn=v(p.gateOn)>.5f, cabOn=v(p.cabOn)>.5f;
-    beginCabinetChange();
-    if(!cabOn && outgoing) { retire(outgoing); outgoing=nullptr; }
-    for(int start=0;start<length;start+=blockLimit)
+    for(int start=0;start<length;)
     {
-        const int n=std::min(blockLimit,length-start);
+        if(!offline) maybeBeginTransition();
+        beginCabinetChange();
+        if(!cabOn && outgoing) { retire(outgoing); outgoing=nullptr; }
+        const int ins=current->count;
+        const int n=std::min(std::min(blockLimit,length-start),
+            phase==SwitchPhase::Stable?blockLimit:transitionRemaining);
         if(ins==1 && inputChannels==2)
         {
             // Averaging preserves the level of identical L/R and lets both
@@ -246,7 +426,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
         bool allSleeping=true;
         for(int c=0;c<ins;++c)
         {
-            auto* x=b.getWritePointer(c,start); auto& chain=*channels[c];
+            auto* x=b.getWritePointer(c,start); auto& chain=*current->channels[c];
             chain.pre(x,n,inDb,gateOn,threshold,release);
             peak(inputPeak,x,n);
             chain.processAmp(x,n,s);
@@ -268,12 +448,21 @@ void Processor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi)
                 else active->process(c,x,n);
             }
             chain.post(x,n,outDb);
+            chain.compensate(x,n);
+            if(phase!=SwitchPhase::Stable)
+                for(int i=0;i<n;++i)
+                {
+                    const float a=static_cast<float>(std::max(0,transitionRemaining-i-1))/transitionSamples;
+                    x[i]*=phase==SwitchPhase::Out?a:1.f-a;
+                }
             peak(outputPeak,x,n);
         }
         ampIdle.store(allSleeping,std::memory_order_relaxed);
         if(outgoing && (fadePos+=n)>=fadeSamples) { retire(outgoing); outgoing=nullptr; }
         if(ins==1 && outs==2) b.copyFrom(1,start,b,0,start,n);
         for(int c=outs;c<b.getNumChannels();++c) b.clear(c,start,n);
+        finishTransitionChunk(n);
+        start+=n;
     }
 }
 bool Processor::validIR(const IR& ir) noexcept

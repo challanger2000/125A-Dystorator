@@ -1,4 +1,4 @@
-125A Dystorator v0.1.3 — WINDOWS X64 DEVELOPMENT TEST
+125A Dystorator v0.1.4 — WINDOWS X64 DEVELOPMENT TEST
 ====================================================
 NOT a release. Replace the complete earlier v0.1.x bundle; the 5150 VST3 ID is unchanged.
 
@@ -13,9 +13,11 @@ See CPU-COMPARE.txt for the reference comparison and HOST-TEST.txt for real ster
    2x is a preview mode: more audible aliasing and possible tone deviation.
    1x was rejected after testing and is not available.
    Use Reference for original fidelity/final export. The actual maximum rate
-   follows the original policy at higher sample rates. Quality AND MONO/STEREO are applied on host
-   preparation only. Save/reopen project or reactivate the audio engine. The
-   Active status shows factor and M/S; "Reactivate" means a pending request.
+   follows the original policy at higher sample rates. Quality and MONO/STEREO switch during playback after background preparation.
+   A short fade-out/fade-in avoids a hard cut. The host latency stays constant.
+   The Active status shows factor and M/S; "Switching" means a pending request.
+   Wait for the selected Active factor before an export if the host renders in real time.
+   A host-reported offline render applies pending configuration before processing.
    "Idle" means all active amp circuits are sleeping. No expensive setup in callback.
 5. Turn Cabinet off for a separate external IR loader. LOAD IR reads the
    first channel of a WAV/AIFF; built-in loudness matching is retained.

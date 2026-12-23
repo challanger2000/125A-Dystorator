@@ -6,6 +6,9 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include <thread>
+#include <condition_variable>
+#include <cstdint>
 #include "Parameters.h"
 #include "IdlePolicy.h"
 #include "dsp/AmpSim.h"
@@ -39,13 +42,12 @@ public:
     void setStateInformation(const void*, int) override;
 
     juce::AudioProcessorValueTreeState parameters;
-    // User choice, NOT an automatable parameter. Applying takes place on the
-    // next host activation so settling and latency changes stay off audio.
-    void requestOversampling(int cap) noexcept { if(cap==2||cap==4||cap==8) qualityCap.store(cap); }
+    // Non-automatable request; settling happens on the preparation worker.
+    void requestOversampling(int cap) noexcept;
     int requestedOversampling() const noexcept { return qualityCap.load(); }
     void requestEconomy(bool b) noexcept { requestOversampling(b?4:8); }
     bool requestedEconomy() const noexcept { return requestedOversampling()==4; }
-    void requestStereo(bool b) noexcept { stereo.store(b); }
+    void requestStereo(bool b) noexcept;
     bool requestedStereo() const noexcept { return stereo.load(); }
     bool stereoIsActive() const noexcept { return channelCount.load()==2; }
     int activeAmpCount() const noexcept { return channelCount.load(); }
@@ -53,6 +55,7 @@ public:
     int activeFactor() const noexcept { return factor.load(); }
     bool isAmpIdle() const noexcept { return ampIdle.load(); }
     bool qualityPending() const noexcept { return appliedCap.load()!=qualityCap.load(); }
+    bool configurationFailed() const noexcept { return switchError.load(); }
     bool loadIR(const juce::File&, juce::String& error);
     void clearIR();
     juce::String irName() const;
@@ -77,7 +80,10 @@ private:
         bool haveSettings=false;
         bool gateWasOn = false;
         float lastInput = 0.f;
-        void prepare(double, int, vamp::AmpQuality);
+        std::vector<float> compensation;
+        size_t delayIndex=0;
+        void prepare(double, int, vamp::AmpQuality, int hostLatency);
+        void compensate(float*,int) noexcept;
         void pre(float*, int, float, bool, float, float);
         void post(float*, int, float);
         void processAmp(float*, int, const vamp::AmpSim::Settings&);
@@ -95,8 +101,41 @@ private:
         std::array<std::unique_ptr<juce::dsp::Convolution>, 2> convolution;
         vamp::Biquad builtIn[2][5];
         Cabinet* next = nullptr;
+        uint64_t revision=0;
     };
-    std::array<std::unique_ptr<Channel>,2> channels;
+    struct Configuration
+    {
+        std::array<std::unique_ptr<Channel>,2> channels;
+        std::unique_ptr<Cabinet> preparedCabinet;
+        int cap=4, count=1, factor=0;
+        bool wantStereo=false;
+        uint64_t epoch=0, irRev=0;
+        Configuration* next=nullptr;
+    };
+    Configuration* current=nullptr;
+    Configuration* staging=nullptr;
+    std::atomic<Configuration*> readyConfig{nullptr}, retiredConfig{nullptr};
+    std::atomic<uint64_t> requestEpoch{0}, irRevision{0};
+    std::atomic<bool> stopWorker{false}, switchError{false};
+    std::thread configWorker;
+    std::mutex workerWaitMutex;
+    std::condition_variable workerWake;
+    enum class SwitchPhase { Stable, Out, In };
+    SwitchPhase phase=SwitchPhase::Stable;
+    int transitionSamples=1, transitionRemaining=0, hostLatency=0;
+    void wakeConfigurationWorker() noexcept;
+    void stopConfigurationWorker();
+    void configurationLoop();
+    std::unique_ptr<Configuration> makeConfiguration(double,int,int,int,bool,int,const IR&,uint64_t,uint64_t);
+    std::unique_ptr<Configuration> buildDesiredConfiguration();
+    bool configurationMatches(const Configuration&) const noexcept;
+    void retireConfiguration(Configuration*) noexcept;
+    void collectRetiredConfigurations() noexcept;
+    void cleanupConfigurations() noexcept;
+    void applyConfiguration(Configuration*) noexcept;
+    void maybeBeginTransition() noexcept;
+    void finishTransitionChunk(int) noexcept;
+    void activateOfflineRequest();
     std::atomic<bool> stereo{false}, activeStereoRequest{false}, ampIdle{false};
     std::atomic<int> factor{0}, qualityCap{4}, appliedCap{4}, channelCount{0};
     std::atomic<double> tailSeconds{3.0};
@@ -107,7 +146,7 @@ private:
     mutable std::mutex control;
     IR desiredIR;
     double rate = 44100.;
-    int blockLimit = 0, nChannels = 0, inputChannels = 0;
+    int blockLimit = 0, inputChannels = 0;
     Cabinet* active = nullptr;
     Cabinet* outgoing = nullptr;
     std::atomic<Cabinet*> pending{nullptr}, retired{nullptr};

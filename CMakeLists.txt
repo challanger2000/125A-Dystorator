@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.1.3 LANGUAGES C CXX)
+project(DystoratorDSP VERSION 0.1.4 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -24,6 +24,17 @@ if(MSVC)
     target_compile_options(parity_probe_reference_power PRIVATE /fp:strict)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(parity_probe_reference_power PRIVATE -ffp-contract=off)
+endif()
+# Experimental scheduling probe, never linked into the plugin.
+add_executable(stereo_worker_probe tests/stereo_worker_probe.cpp)
+target_include_directories(stereo_worker_probe PRIVATE Source)
+target_compile_features(stereo_worker_probe PRIVATE cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(stereo_worker_probe PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_options(stereo_worker_probe PRIVATE /fp:strict)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(stereo_worker_probe PRIVATE -ffp-contract=off)
 endif()
 # Original JUCE oversampled AMP wrapper reference; not a VST3 target.
 option(DYSTORATOR_JUCE_REFERENCE "Build the JUCE amp-path reference test" OFF)
@@ -52,7 +63,7 @@ if(DYSTORATOR_VST3)
         FetchContent_MakeAvailable(JUCE)
     endif()
     juce_add_plugin(Dystorator
-        VERSION 0.1.3
+        VERSION 0.1.4
         COMPANY_NAME "125A"
         BUNDLE_ID com.challanger2000.dystorator
         PLUGIN_MANUFACTURER_CODE A125

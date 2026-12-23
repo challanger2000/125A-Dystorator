@@ -4,6 +4,9 @@
 #include <limits>
 #include <chrono>
 #include <cmath>
+#include <thread>
+#include <vector>
+#include <algorithm>
 
 using dyst::Processor;
 namespace
@@ -236,7 +239,7 @@ int main(int argc,char** argv)
         check(!p.isAmpIdle(),"tone automation wakes idle circuits");
         set(p,ids::ampNoise,1);b.clear();p.processBlock(b,midi);
         check(!p.isAmpIdle()&&finite(b),"requested circuit noise disables idle");
-        p.requestStereo(false);check(p.stereoPending(),"mono request is pending until reactivation");
+        p.requestStereo(false);check(p.stereoPending(),"mono request pending before processing");
         p.releaseResources();p.prepareToPlay(fs,block);
         check(!p.stereoPending()&&p.activeAmpCount()==1,"reactivation returns to one amp");
     }
@@ -269,7 +272,7 @@ int main(int argc,char** argv)
             std::printf("%dx workload CPU: stereo %.3f%%, mono %.3f%% one logical core\n",cap,100*cpu/(96*block/fs),100*monoCpu/(96*block/fs));
             juce::MemoryBlock state;p.getStateInformation(state);Processor restored;restored.setStateInformation(state.getData(),int(state.getSize()));
             check(restored.requestedStereo()&&restored.requestedOversampling()==cap,"mode and oversampling cap recall");
-            p.requestOversampling(cap==8?2:8);check(p.qualityPending()&&p.activeFactor()==cap,"quality change remains preparation-only");
+            p.requestOversampling(cap==8?2:8);check(p.qualityPending()&&p.activeFactor()==cap,"quality request pending before processing");
         }
     }
     {
@@ -290,6 +293,90 @@ int main(int argc,char** argv)
         for(int i=0;i<24;++i){input(x,i*block,true);a.processBlock(x,midi);okay &= finite(x);}
         check(okay&&a.irName()=="Built-in 4x12","live cabinet switch with crossfade");
         check(!a.loadIR(wav,err)&&a.irName()=="Built-in 4x12","invalid IR leaves cabinet unchanged");
+    }
+    {
+        Processor p;check(p.setBusesLayout(layout(true,true)),"live switch stereo bus accepted");
+        p.prepareToPlay(fs,block);
+        const int latency=p.getLatencySamples();
+        juce::AudioBuffer<float> b(2,block);
+        int off=0;bool okay=true;
+        const auto step=[&]{
+            input(b,off,true);off+=block;
+            p.processBlock(b,midi);
+            okay &= finite(b)&&b.getMagnitude(0,block)<100.f&&p.getLatencySamples()==latency;
+        };
+        using Clock=std::chrono::steady_clock;
+        auto waitFor=[&](int factor,bool stereo){
+            const auto deadline=Clock::now()+std::chrono::seconds(15);
+            auto next=Clock::now();
+            std::vector<double> times;
+            while((p.qualityPending()||p.stereoPending())&&Clock::now()<deadline)
+            {
+                auto t=Clock::now();step();
+                times.push_back(std::chrono::duration<double,std::milli>(Clock::now()-t).count());
+                next+=std::chrono::microseconds(1451);
+                std::this_thread::sleep_until(next);
+            }
+            if(!times.empty()){
+                std::sort(times.begin(),times.end());
+                int misses=0;for(auto v:times)misses+=v>1000.*block/fs;
+                std::printf("LIVE transition -> %dx %s: callbacks %zu, p99 %.3f ms max %.3f ms misses %d\n",
+                    factor,stereo?"S":"M",times.size(),times[(times.size()-1)*99/100],times.back(),misses);
+            }
+            for(int i=0;i<80;++i) step();
+            return !p.configurationFailed()&&!p.qualityPending()&&!p.stereoPending()&&
+                p.activeFactor()==factor&&p.stereoIsActive()==stereo&&okay;
+        };
+        for(int i=0;i<80;++i)step();
+        p.requestOversampling(2);p.requestStereo(true);
+        check(waitFor(2,true),"live 4x mono -> 2x stereo without reactivation; constant latency");
+        double diff=0.;for(int i=0;i<block;++i)diff+=std::abs(b.getSample(0,i)-b.getSample(1,i));
+        check(diff>1e-5,"live stereo retains independent input signals");
+        p.requestOversampling(8);
+        check(waitFor(8,true),"live stereo -> 8x reference without reactivation");
+        p.requestStereo(false);p.requestOversampling(2);p.requestOversampling(8);p.requestOversampling(4);
+        const auto wav=testWav();juce::String err;
+        check(p.loadIR(wav,err),"IR change while mode changes pending");wav.deleteFile();
+        check(waitFor(4,false),"superseded mode requests settle to latest selection");
+        bool dup=true;for(int i=0;i<block;++i)dup &= b.getSample(0,i)==b.getSample(1,i);
+        check(dup&&p.irName()!="Built-in 4x12","live mono duplicates output and retains latest IR");
+        p.requestOversampling(8);p.requestStereo(true);
+        p.setNonRealtime(true);step();
+        check(!p.qualityPending()&&!p.stereoPending()&&p.activeFactor()==8&&p.stereoIsActive()&&okay,
+            "offline render applies latest quality and stereo before first block");
+        p.setNonRealtime(false);
+        p.requestOversampling(2);p.requestStereo(false);
+        check(waitFor(2,false),"live switch after offline render");
+    }
+    {
+        // Wall-clock callback measurement, not a hard-realtime guarantee.
+        using Clock=std::chrono::steady_clock;
+        for(int cap:{2,4,8})for(bool stereo:{false,true})
+        {
+            Processor p;check(p.setBusesLayout(layout(true,true)),"deadline test stereo layout");
+            p.requestOversampling(cap);p.requestStereo(stereo);p.prepareToPlay(fs,512);
+            bool okay=true;
+            for(int n:{64,128,256,512})
+            {
+                juce::AudioBuffer<float> b(2,n);std::vector<double> times;
+                const int blocks=static_cast<int>(fs*.75/n);
+                const double deadline=1000.*n/fs;
+                int off=0;
+                for(int i=0;i<16;++i){input(b,off,true);off+=n;p.processBlock(b,midi);}
+                for(int i=0;i<blocks;++i)
+                {
+                    input(b,off,true);off+=n;auto t=Clock::now();p.processBlock(b,midi);
+                    times.push_back(std::chrono::duration<double,std::milli>(Clock::now()-t).count());
+                    okay &= finite(b);
+                }
+                std::sort(times.begin(),times.end());
+                double total=0.;int misses=0;for(auto v:times){total+=v;misses+=v>deadline;}
+                std::printf("DEADLINE %dx %s N=%d period=%.3f ms avg=%.3f p99=%.3f max=%.3f misses=%d/%d\n",
+                    cap,stereo?"stereo":"mono",n,deadline,total/times.size(),times[(times.size()-1)*99/100],times.back(),misses,blocks);
+                std::fflush(stdout);
+            }
+            check(okay,"deadline measurement output finite");
+        }
     }
     std::printf("Integration: %d PASS\n",passed);
     return 0;
