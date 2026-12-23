@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
-          $exe = Get-ChildItem build -Recurse -Filter 'Dystorator host test.exe' | Select-Object -First 1
+          $exe = Get-ChildItem build -Recurse -Filter 'dystorator_host_test.exe' | Select-Object -First 1
           if (!$exe) { throw 'Integration test executable missing' }
           & $exe.FullName "$pwd\package\GUI.png" | Tee-Object -FilePath package\HOST-TEST.txt
           if ($LASTEXITCODE -ne 0) { throw 'Integration test failed' }
@@ -43,6 +43,9 @@ jobs:
           Copy-Item LICENSE package\LICENSE.txt
           Copy-Item installer\THIRD-PARTY-NOTICES.txt package
           Copy-Item installer\START-HERE.txt package
+          git archive --format=zip --output=package/Source-code.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          git rev-parse HEAD | Set-Content package\SOURCE-COMMIT.txt
           Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

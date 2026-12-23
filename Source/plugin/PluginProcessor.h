@@ -22,7 +22,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 10.0; }
+    double getTailLengthSeconds() const override { return tailSeconds.load(); }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -86,6 +86,7 @@ private:
     std::array<std::unique_ptr<Channel>,2> channels;
     std::atomic<bool> economy{false}, activeEco{false};
     std::atomic<int> factor{0};
+    std::atomic<double> tailSeconds{3.0};
     std::atomic<float> inputPeak{0.f}, outputPeak{0.f};
     // All IR decoding, FFT matching, construction, publication, and destruction
     // happen on control/host threads. The audio thread owns active/outgoing

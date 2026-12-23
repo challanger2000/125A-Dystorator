@@ -1,16 +1,18 @@
-Djenty Donkey - third-party components
+125A Dystorator - third-party components
+Derived from Djenty Donkey 1.0.0 (SteveAsAConstant), GNU AGPLv3.
 ======================================
 
 This program is built with:
 
 - JUCE 8.0.4 (https://juce.com) - used under the GNU AGPLv3.
-- Steinberg ASIO SDK 2.3.4 - used under its GNU GPLv3 license option.
-  ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 - Steinberg VST3 SDK (bundled with JUCE). VST is a registered trademark
   of Steinberg Media Technologies GmbH.
 
-Because of these licenses, the complete source code of this program is
-included in the "source" folder of the distribution package.
+The matching project source is included in Source-code.zip and at the
+commit identified in SOURCE-COMMIT.txt. JUCE 8.0.4 source (including the
+bundled VST3 SDK) is available at:
+https://github.com/juce-framework/JUCE/tree/8.0.4
+CMake fetches that exact version for the build.
 
 Circuit references (used for modelling only, no code taken):
 - Peavey EVH 5150 schematic (public service schematic)

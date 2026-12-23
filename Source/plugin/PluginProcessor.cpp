@@ -117,6 +117,7 @@ void Processor::publishIR(IR ir)
     const std::lock_guard<std::mutex> guard(control);
     std::unique_ptr<Cabinet> replacement;
     if(blockLimit>0) replacement=std::make_unique<Cabinet>(ir,rate,blockLimit,nChannels);
+    tailSeconds.store(ir.samples.empty()?3.0:std::max(3.0,static_cast<double>(ir.samples.size())/ir.rate+3.0));
     desiredIR=std::move(ir);
     if(replacement) delete pending.exchange(replacement.release(),std::memory_order_acq_rel);
     collectRetired();
