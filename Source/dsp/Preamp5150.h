@@ -252,9 +252,9 @@ public:
     {
         for (int t = 0; t < 6; ++t)
         {
-            lead.net.setTubeVariation (t, s.preI[t], s.preMu[t]);
-            blue.net.setTubeVariation (t, s.preI[t], s.preMu[t]);
-            blueOff.net.setTubeVariation (t, s.preI[t], s.preMu[t]);
+            lead.setTubeVariation (t, s.preI[t], s.preMu[t]);
+            blue.setTubeVariation (t, s.preI[t], s.preMu[t]);
+            blueOff.setTubeVariation (t, s.preI[t], s.preMu[t]);
             if (t < 2) clean.net.setTubeVariation (t, s.preI[t], s.preMu[t]);
         }
     }
@@ -311,8 +311,8 @@ public:
 
     void setEcoMode(bool on)
     {
-        lead.net.setEcoMode(on);blue.net.setEcoMode(on);
-        clean.net.setEcoMode(on);blueOff.net.setEcoMode(on);
+        lead.setEcoMode(on);blue.setEcoMode(on);
+        clean.net.setEcoMode(on);blueOff.setEcoMode(on);
     }
 
     // tone-regression reference renders (see TriodeStage::setReferencePrecision)

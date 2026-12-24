@@ -1,9 +1,9 @@
-125A Dystorator v0.1.6 — WINDOWS X64 DEVELOPMENT TEST
+125A Dystorator v0.1.7 — WINDOWS X64 DEVELOPMENT TEST
 ====================================================
 NOT a release. Replace the complete earlier v0.1.x bundle; the 5150 VST3 ID is unchanged.
 
-Emulation preserves the original 5150 circuit. Eco additionally uses a local linear power-circuit model and at 4x/8x a half-rate power circuit.
-See CPU-COMPARE.txt for the reference comparison and HOST-TEST.txt for real stereo / quality tests.
+Emulation preserves the original 5150 circuit. Eco additionally uses a local linear power-circuit model and at 4x/8x a half-rate power circuit. BLUE/RED additionally partition the six-tube preamp into three coupled groups (all original tubes remain).
+See ECO-REDUCTION.txt for the comparison with v0.1.6 Eco. See CPU-COMPARE.txt for the reference comparison and HOST-TEST.txt for real stereo / quality tests.
 
 1. Copy the complete "125A Dystorator.vst3" folder into
    C:\Program Files\Common Files\VST3

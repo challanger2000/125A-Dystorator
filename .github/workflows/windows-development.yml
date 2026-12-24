@@ -41,11 +41,11 @@ jobs:
         run: |
           & build/Release/stereo_worker_probe.exe | Tee-Object -FilePath package\\STEREO-WORKER.txt
           if ($LASTEXITCODE -ne 0) { throw 'Worker sample parity failed' }
-      - name: Compare Emulation against v0.1.5 on this runner
+      - name: Compare Emulation against v0.1.6 on this runner
         shell: pwsh
         run: |
-          $base = Join-Path $env:RUNNER_TEMP 'dystorator-015'
-          git worktree add --detach $base 6ef7932c61b3cc069a1fb1a1d3378d6ad0433a36
+          $base = Join-Path $env:RUNNER_TEMP 'dystorator-016'
+          git worktree add --detach $base f336fac92fac83b7dca2c0c86bbd42d71f85a274
           if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
           cmake -S $base -B "$base/build" -A x64
           if ($LASTEXITCODE -ne 0) { throw 'Baseline configure failed' }
@@ -53,6 +53,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
           python tests/core_cpu_compare.py "$base/build/Release/parity_probe.exe" "build/Release/parity_probe.exe" | Tee-Object -FilePath package\CPU-COMPARE.txt
           if ($LASTEXITCODE -ne 0) { throw 'Core parity gate failed' }
+          python tests/eco_reduction_compare.py "$base/build/Release/parity_probe.exe" "build/Release/parity_probe.exe" | Tee-Object -FilePath package\ECO-REDUCTION.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Incremental Eco deviation gate failed' }
       - name: Compare Eco versus Emulation on this runner
         shell: pwsh
         run: |
@@ -73,7 +75,7 @@ jobs:
           Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: 125A-Dystorator-v0.1.6-Windows-x64-DEVELOPMENT
+          name: 125A-Dystorator-v0.1.7-Windows-x64-DEVELOPMENT
           path: package/
           if-no-files-found: error
           retention-days: 7

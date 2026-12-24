@@ -1,10 +1,11 @@
-"""Compare v0.1.1 and candidate parity-probe executables on the same machine.
+"""Compare baseline and candidate parity-probe executables on the same machine.
 
 No private DI required: deterministic built-in input, all six scenarios,
-4x and 8x. Alternating order minimizes directional timing bias.
+2x, 4x and 8x. Alternating order minimizes directional timing bias.
 Never average host and core percentages or extrapolate to the user's DAW.
 """
 import argparse
+import os
 import re
 import statistics
 import subprocess
@@ -24,7 +25,7 @@ def main():
     executables = [args.baseline.resolve(), args.candidate.resolve()]
     with tempfile.TemporaryDirectory() as temp:
         t = Path(temp)
-        for factor in (4, 8):
+        for factor in (2, 4, 8):
             totals = [0.0, 0.0]
             print(f"{factor}x, {args.repeats} alternating repetitions", flush=True)
             for case in range(6):
@@ -36,7 +37,9 @@ def main():
                         cmd = [str(executables[idx]), str(raw), str(factor), str(case)]
                         if args.di_dir and case:
                             cmd.append(str(args.di_dir / f"guitar{1+case%2}-{factor}.raw"))
-                        log = subprocess.check_output(cmd, text=True)
+                        env = os.environ.copy()
+                        env.pop("DYSTORATOR_ECO_MODEL", None)
+                        log = subprocess.check_output(cmd, text=True, env=env)
                         m = re.search(r"cpu=([0-9.]+)", log)
                         if not m:
                             raise ValueError(log)
@@ -53,7 +56,7 @@ def main():
                 print(f"  case {case}: baseline {a:.6f}s, candidate {b:.6f}s, bit-identical", flush=True)
             a, b = totals
             print(f"  total: {a:.6f}s -> {b:.6f}s; time saved {100*(1-b/a):.2f}%", flush=True)
-    print("PASS: all 12 cases bit-identical; timings are benchmark observations, not DAW CPU readings.")
+    print("PASS: all 18 cases bit-identical; timings are benchmark observations, not DAW CPU readings.")
 
 
 if __name__ == "__main__":

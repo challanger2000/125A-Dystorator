@@ -48,3 +48,28 @@ deviation, deterministic repeatability and host/stereo/latency integration.
 A DAW session with multiple instances on the user's actual system remains
 necessary to characterize deadline headroom. No guarantee of 8x stereo
 real-time operation.
+
+## v0.1.7 — preamp partition (development)
+
+BLUE/RED Eco now use three simultaneous two-tube DK solves instead of one
+six-tube solve. R6/C2 and R32/C57 are the two high-resistance partition
+boundaries. Each retains the RC coupling, grid leak, and an equivalent
+backward grid/Miller loading term, updated one oversampled sample later.
+Forward drive is evaluated in the current sample. All six nonlinear tube
+models, local feedback, coupling and bypass caps, tone controls, tube
+variation and shared rail currents remain active. The split networks accept
+a final convergent step below 1.2 weighted volts (previous Eco: 0.3); they
+apply that step, and retry current finite sources if the accepted solution
+fails validation. CLEAN and the full Emulation solve are unchanged.
+Noise remains active when selected; exact Eco noise sequence is not identical.
+Channel transitions transfer both copies of the C2 boundary state.
+
+No extra forward signal delay, new rate, preset parameter or host latency.
+All v0.1.6 power-amp approximations remain unchanged. The additional Eco
+approximation is not bit-identical; it does not prove equivalence to a
+physical amp or universal inaudibility. Emulation is the preserved reference.
+The same-run Windows ECO-REDUCTION report measures raw internal-rate waveform
+deviation and CPU time against v0.1.6 for all six scenarios at 2x/4x/8x.
+The fault recovery test injects failures directly in each active split
+network at both draft and reference internal rates. CPU is an observation,
+not a real-time guarantee or an expected DAW meter percentage.

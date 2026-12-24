@@ -154,6 +154,7 @@ inline void stageDC5150 (double vb, double rp, double rk, double sampleRate, dou
 //   -> R32 1M -> C57 22n -> R101 100k -> V5B (R96 220k, R102 2.2k)
 //   -> R87 1M -> C56 22n -> R91 1M -> V5A (R86 100k, R93 2.2k), C58 22n -> out, R88 1M out -> V5A grid
 //   load on out: R89 470k -> R24 33k || (C59 10n + R94 47k) (schematic sheet 3)
+#include "EcoPreamp5150.h"
 class CleanPreamp5150;
 
 class FullPreamp5150
@@ -165,7 +166,7 @@ public:
 
     // channel: channel5150::Lead or Crunch. diagnostics: compute every cathode and plate voltage (getVk / getVp;
     // costs ~15% of the per-sample work)
-    explicit FullPreamp5150 (int channel, bool diagnostics = false) : lead (channel == channel5150::Lead)
+    explicit FullPreamp5150 (int channel, bool diagnostics = false) : lead (channel == channel5150::Lead), ecoCircuit(channel, diagnostics)
     {
         auto& dk = net.dk;
         for (int t = 0; t < kTubes; ++t) net.tubeNodes (t);
@@ -220,6 +221,8 @@ public:
     // vb1: B+ of V1A, V1B, V2A; vb2: of V2B, V5B, V5A. Allocates (matrix rebuild): call from prepare.
     void configure (double vb1, double vb2, double sampleRate)
     {
+        useEco = ecoRequested && !referencePrecision;
+        if (useEco) { ecoCircuit.configure(vb1, vb2, sampleRate, v5aLoad, r18); return; }
         for (int t = 0; t < kTubes; ++t) bplus[t] = t < 3 ? vb1 : vb2;
         auto& dk = net.dk;
         dk.setR (rLoad, v5aLoad ? 470e3 : 1e12);
@@ -247,15 +250,16 @@ public:
 
     // VR2 Ultra Pre (lead) and VR1 Clean Pre (rhythm) wiper fractions from ground. Changes the circuit matrices:
     // rebuilt (allocation-free) on the next sample, so call it at most once per few dozen samples while a knob moves.
-    void setGainPots (double leadF, double rhythmF) { front.setPots (net.dk, leadF, rhythmF); }
+    void setGainPots (double leadF, double rhythmF) { front.setPots (net.dk, leadF, rhythmF); ecoCircuit.setGainPots(leadF, rhythmF); }
     // BRIGHT pushbutton (S1C). Rebuilds the matrices on the next sample, like the pots.
-    void setBright (bool on) { front.setBright (net.dk, on); }
+    void setBright (bool on) { front.setBright (net.dk, on); ecoCircuit.setBright(on); }
     // circuit noise (resistors' thermal noise, tubes' shot and flicker noise) on / off
-    void setNoise (bool on, unsigned long long seed) { net.setNoise (on, seed); }
+    void setNoise (bool on, unsigned long long seed) { net.setNoise (on, seed); ecoCircuit.setNoise(on, seed); }
 
     // input: volts at the guitar jack. output: AC voltage after C58 (into R88 and the tone stack feed)
     double process (double vin)
     {
+        if (useEco) return ecoCircuit.process(vin);
         if (std::isfinite (vin)) lastIn = vin;
         double u[kInputs];
         inputs (lastIn, u);
@@ -265,13 +269,14 @@ public:
     }
 
     // back to the DC operating point of configure() (channel switches; no allocation)
-    void reset() { net.resetToIdle(); lastIn = 0.0; out = 0.0; }
+    void reset() { if (useEco) { ecoCircuit.reset(); return; } net.resetToIdle(); lastIn = 0.0; out = 0.0; }
 
     // Channel switch RED <-> BLUE: in the amp these are the same tubes and capacitors, the relays rewire the gain
     // network, V1B's cathode and V2A's grid; every capacitor keeps its charge. So this circuit takes over the other's
     // state wherever the part is the same (the rest, e.g. C13 vs C51, from the idle point): no restart transient.
     void warmFrom (const FullPreamp5150& o)
     {
+        if (useEco) { ecoCircuit.warmFrom(o.ecoCircuit); return; }
         reset();
         auto& dk = net.dk;
         front.copyCaps (dk, o.front, o.net.dk);
@@ -288,17 +293,30 @@ public:
     // supply rails per sample (V1+: V1A V1B V2A, V2+: V2B V5B V5A): they are source inputs, no rebuild
     void setRails (double v1, double v2)
     {
+        if (useEco) { ecoCircuit.setRails(v1, v2); return; }
         for (int t = 0; t < kTubes; ++t) bplus[t] = t < 3 ? v1 : v2;
     }
     // current drawn from V1+ / V2+ at the last sample
-    double railCurrent1() const { return net.plateCurrent (0) + net.plateCurrent (1) + net.plateCurrent (2); }
-    double railCurrent2() const { return net.plateCurrent (3) + net.plateCurrent (4) + net.plateCurrent (5); }
+    double railCurrent1() const { return useEco ? ecoCircuit.railCurrent1() : net.plateCurrent (0) + net.plateCurrent (1) + net.plateCurrent (2); }
+    double railCurrent2() const { return useEco ? ecoCircuit.railCurrent2() : net.plateCurrent (3) + net.plateCurrent (4) + net.plateCurrent (5); }
 
-    void setReferencePrecision (bool on) { net.setReferencePrecision (on); }
+    // Mode is selected at configure/prepare; the plugin's background
+    // configuration worker owns any topology changes.
+    void setEcoMode(bool on) { ecoRequested = on; net.setEcoMode(on); }
+    void setTubeVariation(int t, double i, double m) { net.setTubeVariation(t, i, m); ecoCircuit.setTubeVariation(t, i, m); }
+    void setReferencePrecision(bool on) { referencePrecision = on; net.setReferencePrecision(on); ecoCircuit.setReferencePrecision(on); }
+    bool reducedCircuitActive() const { return useEco; }
+    long long failures() const { return useEco ? ecoCircuit.failures() : net.statFailures; }
+    void injectTestFaults(int section, int count)
+    { if (useEco) ecoCircuit.network(section).testFaults = count; else net.testFaults = count; }
+    void injectTestCorruption(int section, int count)
+    { if (useEco) ecoCircuit.network(section).testCorrupt = count; else net.testCorrupt = count; }
+    bool testInjectionConsumed(int section) const
+    { return useEco ? ecoCircuit.network(section).testFaults == 0 && ecoCircuit.network(section).testCorrupt == 0 : net.testFaults == 0 && net.testCorrupt == 0; }
 
     // stage t = 0 V1A, 1 V1B, 2 V2A, 3 V2B, 4 V5B, 5 V5A: cathode and plate voltages (absolute; 0 without diagnostics)
-    double getVk (int t) const { return net.dk.nodeV (net.tube[t].k); }
-    double getVp (int t) const { return net.dk.nodeV (net.tube[t].p); }
+    double getVk (int t) const { return useEco ? ecoCircuit.getVk(t) : net.dk.nodeV (net.tube[t].k); }
+    double getVp (int t) const { return useEco ? ecoCircuit.getVp(t) : net.dk.nodeV (net.tube[t].p); }
 
     // V5A load through R89 -> R24 33k || C59 + R94 (factory schematic; the same feed as Preamp5150's tone stack, whose
     // own input impedance is left out here: a few % of the load). With it the NAM captures show ~1.6 dB more onset H2,
@@ -321,6 +339,8 @@ private:
     }
 
     bool lead;
+    EcoPreamp5150 ecoCircuit;
+    bool ecoRequested = false, useEco = false, referencePrecision = false;
     Front5150<kTubes> front;
     int nOut = 0, rLoad = 0, srcB[kTubes] {};
     int cC2 = 0, cC1 = 0, cK3 = 0, cC57 = 0, cC56 = 0, cC58 = 0, cC48 = 0, cC59 = 0;
@@ -397,6 +417,7 @@ public:
     void warmFrom (const FullPreamp5150& o)
     {
         reset();
+        if (o.useEco) { o.ecoCircuit.toClean(front, net, cC2, lastIn); return; }
         front.copyCaps (net.dk, o.front, o.net.dk);
         net.dk.setCapState (cC2, o.net.dk.getCapState (o.cC2));
         for (int t = 0; t < kTubes; ++t) net.copyTube (t, o.net, t);
@@ -426,6 +447,7 @@ private:
 
 inline void FullPreamp5150::warmFrom (const CleanPreamp5150& o)
 {
+    if (useEco) { ecoCircuit.fromClean(o.front, o.net, o.cC2, o.lastIn); return; }
     reset();
     front.copyCaps (net.dk, o.front, o.net.dk);
     net.dk.setCapState (cC2, o.net.dk.getCapState (o.cC2)); // C2 drives the same R6 -> R9 (|| R20) network in CLEAN

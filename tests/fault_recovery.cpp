@@ -7,10 +7,9 @@
 #include "dsp/Filters.h"
 using namespace vamp;
 
-static bool faultRecoveryTests()
+static bool faultRecoveryTests(double rate, int section)
 {
-    std::printf ("\n== fault recovery: one bad sample at 0.4 s (RED gain 5, master 6, 352.8 kHz) ==\n");
-    constexpr double rate = 352800.0;
+    std::printf ("\n== fault recovery: one bad sample at 0.4 s (RED gain 5, master 6, %.1f kHz, section %d) ==\n",rate/1000.,section);
     const int n = (int) (rate * 1.0), at = (int) (rate * 0.4);
 
     auto dry = [&] (int i)
@@ -22,6 +21,7 @@ static bool faultRecoveryTests()
     // where = 0: bad sample into the preamp input, 1: into the power amp input, 2: the input sample replaced
     // by the previous one (a lost sample can't be recovered: this is the best any fault handling can do)
     // mode: Preamp5150 channel (RED and BLUE: each the whole preamp as one circuit)
+    bool injectionOkay=true;
     auto render = [&] (int where, double bad, long long* failures = nullptr, int mode = Preamp5150::Red)
     {
         Preamp5150 pre;
@@ -42,17 +42,19 @@ static bool faultRecoveryTests()
             // solve reported bad once (retry) / twice (hold): 5 / 6 power amp,
             // 7 / 8 the channel's preamp circuit
             if (hit && (where == 5 || where == 6)) pa.testFaults = where - 4;
-            if (hit && (where == 7 || where == 8)) (mode == Preamp5150::Red ? pre.lead.net.testFaults : pre.blue.net.testFaults) = where - 6;
+            if (hit && (where == 7 || where == 8)) (mode == Preamp5150::Red ? pre.lead : pre.blue).injectTestFaults(section, where - 6);
             // 9 / 10: the channel's preamp / the power amp ends a solve unconverged and 300 V off (must be caught);
             // 11 / 12: the preamp / power amp fails for 2 ms (twice the hold time: back to the idle point)
-            if (hit && where == 9) (mode == Preamp5150::Red ? pre.lead.net.testCorrupt : pre.blue.net.testCorrupt) = 1;
+            if (hit && where == 9) (mode == Preamp5150::Red ? pre.lead : pre.blue).injectTestCorruption(section, 1);
             if (hit && where == 10) pa.testCorrupt = 1;
-            if (hit && where == 11) (mode == Preamp5150::Red ? pre.lead.net.testFaults : pre.blue.net.testFaults) = (int) (4e-3 * rate);
+            if (hit && where == 11) (mode == Preamp5150::Red ? pre.lead : pre.blue).injectTestFaults(section, (int) (4e-3 * rate));
             if (hit && where == 12) pa.testFaults = (int) (4e-3 * rate);
             double v = pre.process (hit && where == 0 ? bad : hit && where == 2 ? dry (i - 1) : dry (i));
             y[(size_t) i] = pa.process (hit && where == 1 ? bad : v);
         }
-        if (failures) *failures = pa.statFailures + pre.lead.net.statFailures + pre.blue.net.statFailures;
+        if (where==7||where==8||where==9||where==11)
+            injectionOkay &= (mode==Preamp5150::Red?pre.lead:pre.blue).testInjectionConsumed(section);
+        if (failures) *failures = pa.statFailures + pre.lead.failures() + pre.blue.failures();
         return y;
     };
 
@@ -181,12 +183,24 @@ static bool faultRecoveryTests()
             finite = finite && std::isfinite (y);
             peak = std::max (peak, std::abs (y));
         }
-        const bool pass = finite && peak < 100.0 && pa.statFailures + pre.lead.net.statFailures + pre.blue.net.statFailures == 0;
+        const bool pass = finite && peak < 100.0 && pa.statFailures + pre.lead.failures() + pre.blue.failures() == 0;
         ok = ok && pass;
         std::printf ("100 V sine:   finite %s, speaker peak %.1f V, %lld Newton failures  %s\n",
-                     finite ? "yes" : "NO", peak, pa.statFailures + pre.lead.net.statFailures + pre.blue.net.statFailures, pass ? "PASS" : "FAIL");
+                     finite ? "yes" : "NO", peak, pa.statFailures + pre.lead.failures() + pre.blue.failures(), pass ? "PASS" : "FAIL");
     }
-    return ok;
+    return ok && injectionOkay;
 }
 
-int main(){return faultRecoveryTests()?0:1;}
+int main()
+{
+#ifdef DYSTORATOR_TEST_ECO
+    // Exercise every actual split section at Draft and the old reference
+    // test rate. The injection must be consumed by the running solver.
+    bool ok = true;
+    for (double rate : {88200.0,352800.0}) for (int section = 0; section < 3; ++section)
+        ok = faultRecoveryTests(rate, section) && ok;
+    return ok ? 0 : 1;
+#else
+    return faultRecoveryTests(352800.0, 0) ? 0 : 1;
+#endif
+}

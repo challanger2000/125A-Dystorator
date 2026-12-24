@@ -176,7 +176,7 @@ void Editor::paint(juce::Graphics& g)
     panel({18,290,244,170},"INPUT / GATE");panel({267,290,317,170},"OVERDRIVE");panel({589,290,343,170},"CABINET / OUTPUT");
     g.setColour(trim);g.drawVerticalLine(822,319.f,447.f);
     meter(g,{24,463,230,21},inputLevel,"IN");meter(g,{696,463,230,21},outputLevel,"OUT");
-    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.6  |  Development build",320,464,310,20,juce::Justification::centred);
+    g.setColour(muted);g.setFont(font(11.f));g.drawText("v0.1.7  |  Development build",320,464,310,20,juce::Justification::centred);
 }
 void Editor::timerCallback()
 {

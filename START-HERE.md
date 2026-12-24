@@ -1,6 +1,6 @@
 # Start here — 125A Dystorator clean restart
 
-**Status: v0.1.6 development Windows VST3 integration, NOT a release.**
+**Status: v0.1.7 development Windows VST3 integration, NOT a release.**
 
 - Previous Dystorator stays on `main`; backup `archive/pre-restart-2026-12-23`, commit `88aa19a002e2f439e4ff1c9006c5deefb415f05f`.
 - Source baseline is the owner's saved Djenty Donkey 1.0.0 source archive (SteveAsAConstant/djenty-donkey, GNU AGPLv3).

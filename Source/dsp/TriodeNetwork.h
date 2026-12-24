@@ -150,7 +150,7 @@ public:
             }
             // quadratic convergence: after a step this small the remaining error is ~step^2, so accept without
             // re-evaluating the tubes; the currents move along their linearisation to stay consistent with p
-            if (converged || (acceptSmallStep && maxStep < (ecoMode ? 0.3 : kPlateStepTol)))
+            if (converged || (acceptSmallStep && maxStep < (ecoMode ? ecoStepTolerance : kPlateStepTol)))
             {
                 for (int t = 0; t < NT; ++t)
                 {
@@ -178,6 +178,7 @@ public:
         if (usePredictor && predictorScore < 0.3) usePredictor = false;
         else if (! usePredictor && (++predictorRetry & 63) == 0) { usePredictor = true; predictorScore = 0.5; }
 
+        const bool solvedBeforeFault = converged;
         statSamples++;
         statIterations += iterations;
         if (testCorrupt > 0) { --testCorrupt; converged = false; for (int k = 0; k < M; ++k) p[k] += 300.0; }
@@ -198,7 +199,12 @@ public:
         if (bad (converged))
         {
             ++statRetries;
-            std::copy (lastU, lastU + nU, u);
+            // A split stage receives already-computed, finite internal sources.
+            // If its initial Newton solve converged but validation failed,
+            // retry the same input from the previous accepted port state.
+            // A genuinely unconverged solve retains the lost-sample fallback.
+            if (!(retryCurrentOnAcceptedSolve && solvedBeforeFault))
+                std::copy (lastU, lastU + nU, u);
             dk.computeP0 (u); // p0 refers to the same buffer
             std::copy (std::begin (pPrev), std::end (pPrev), std::begin (p));
             const bool retried = newton (40);
@@ -219,6 +225,10 @@ public:
         for (int t = 0; t < NT; ++t) plateI[t] = i[2 * t];
         return true;
     }
+
+    // Only the partitioned Eco preamp uses a wider, tested step tolerance.
+    void setEcoStepTolerance(double v) { ecoStepTolerance = std::clamp(v, 0.3, 1.2); }
+    void setRetryCurrentOnAcceptedSolve(bool on) { retryCurrentOnAcceptedSolve = on; }
 
     void setEcoMode(bool on)
     {
@@ -331,8 +341,8 @@ private:
     static constexpr double kPlateStepTol = 3e-2, kGridStepWeight = 10.0;
     // an unconverged solve is kept up to this residual (V): 10 mV, ~500x the tolerance, still inaudible
     static constexpr double kAcceptResidual = 1e-2;
-    double resTol = 2e-5;
-    bool acceptSmallStep = true, ecoMode=false;
+    double resTol = 2e-5, ecoStepTolerance = 0.3;
+    bool acceptSmallStep = true, ecoMode=false, retryCurrentOnAcceptedSolve=false;
 
     KorenTriode triode[NT]; // one per tube: their variations (setTubeVariation) differ
     TubeNoise tubeNoise[NT];
