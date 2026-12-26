@@ -1,0 +1,55 @@
+name: Dystorator isolated compiler benchmark
+on:
+  push:
+    branches:
+      - bench/dystorator-compiler-2026-12-26
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Visual Studio benchmark targets
+        shell: pwsh
+        run: |
+          cmake -S . -B benchbuild -A x64 -DDYSTORATOR_VST3=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'configure failed' }
+      - name: Compile strict, precise and whole-program variants
+        run: cmake --build benchbuild --config Release --target parity_probe compiler_precise compiler_ltcg compiler_precise_ltcg --parallel 2
+      - name: Train PGO on generated signals (no user recordings)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cmake --build benchbuild --config Release --target compiler_pgo --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'PGO instrumented build failed' }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath
+          $pg = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/pgort140.dll" | Select-Object -Last 1
+          if ($pg) { Copy-Item $pg.FullName benchbuild/Release }
+          foreach ($eco in @(0,1)) {
+            if ($eco -eq 1) { $env:DYSTORATOR_ECO_MODEL='1' } else { Remove-Item Env:DYSTORATOR_ECO_MODEL -ErrorAction SilentlyContinue }
+            foreach ($fac in @(2,4,8)) {
+              foreach ($case in 0..5) {
+                & benchbuild/Release/compiler_pgo.exe "$env:RUNNER_TEMP/pgo.raw" $fac $case
+                if ($LASTEXITCODE -ne 0) { throw 'PGO instrumented run failed' }
+              }
+            }
+          }
+          Remove-Item Env:DYSTORATOR_ECO_MODEL -ErrorAction SilentlyContinue
+          cmake -S . -B benchbuild -DCOMPILER_PGO_USE=ON
+          if ($LASTEXITCODE -ne 0) { throw 'PGO configure failed' }
+          cmake --build benchbuild --config Release --target compiler_pgo --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'PGO optimized link failed' }
+          'PGO ready' | Set-Content benchbuild/Release/compiler_pgo.ready
+      - name: Compare sample identity and CPU times
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force compiler-report | Out-Null
+          python tests/compiler_bench.py benchbuild/Release | Tee-Object compiler-report/COMPILER-COMPARE.txt
+          if ($LASTEXITCODE -ne 0) { throw 'benchmark failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-compiler-results
+          path: compiler-report/
+          if-no-files-found: error
