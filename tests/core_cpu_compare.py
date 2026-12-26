@@ -19,6 +19,7 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--di-dir", type=Path)
+    parser.add_argument("--eco", action="store_true", help="Compare Eco instead of Emulation")
     args = parser.parse_args()
     if args.repeats < 1:
         raise ValueError("repeats must be positive")
@@ -27,7 +28,7 @@ def main():
         t = Path(temp)
         for factor in (2, 4, 8):
             totals = [0.0, 0.0]
-            print(f"{factor}x, {args.repeats} alternating repetitions", flush=True)
+            print(f"{'Eco' if args.eco else 'Emulation'} {factor}x, {args.repeats} alternating repetitions", flush=True)
             for case in range(6):
                 times = [[], []]
                 oracle = None
@@ -39,6 +40,8 @@ def main():
                             cmd.append(str(args.di_dir / f"guitar{1+case%2}-{factor}.raw"))
                         env = os.environ.copy()
                         env.pop("DYSTORATOR_ECO_MODEL", None)
+                        if args.eco:
+                            env["DYSTORATOR_ECO_MODEL"] = "1"
                         log = subprocess.check_output(cmd, text=True, env=env)
                         m = re.search(r"cpu=([0-9.]+)", log)
                         if not m:

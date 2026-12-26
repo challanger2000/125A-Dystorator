@@ -1,6 +1,6 @@
 # Start here — 125A Dystorator clean restart
 
-**Status: v0.1.7 development Windows VST3 integration, NOT a release.**
+**Status: v0.1.8 development Windows VST3 integration, NOT a release.**
 
 - Previous Dystorator stays on `main`; backup `archive/pre-restart-2026-12-23`, commit `88aa19a002e2f439e4ff1c9006c5deefb415f05f`.
 - Source baseline is the owner's saved Djenty Donkey 1.0.0 source archive (SteveAsAConstant/djenty-donkey, GNU AGPLv3).
@@ -12,3 +12,5 @@
 - Live switching and real-time deadline investigation: [LIVE-SWITCH-20261223.md](docs/LIVE-SWITCH-20261223.md).
 
 - Experimental Eco circuit path: [ECO-CIRCUIT-20261223.md](docs/ECO-CIRCUIT-20261223.md). Emulation is the default, with existing project compatibility. Eco and oversampling/channel mode switch independently. No 1x.
+
+- v0.1.8: Windows compiler optimization only. See [CPU-COMPILER-20261226.md](docs/CPU-COMPILER-20261226.md). Both models must match strict v0.1.7 bit-for-bit in the Windows core suite.
