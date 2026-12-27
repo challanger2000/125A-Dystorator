@@ -49,11 +49,11 @@ jobs:
         run: |
           & build/Release/stereo_worker_probe.exe | Tee-Object -FilePath package\\STEREO-WORKER.txt
           if ($LASTEXITCODE -ne 0) { throw 'Worker sample parity failed' }
-      - name: Compare both amp models against v0.1.8 on this runner
+      - name: Compare both amp models against v0.1.9 on this runner
         shell: pwsh
         run: |
-          $base = Join-Path $env:RUNNER_TEMP 'dystorator-018'
-          git worktree add --detach $base f6d293b50eb63168399f212c98466673612eabb0
+          $base = Join-Path $env:RUNNER_TEMP 'dystorator-019'
+          git worktree add --detach $base 4c46851c1e2e79a880316261726eb36c0c28bef3
           if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
           cmake -S $base -B "$base/build" -A x64
           if ($LASTEXITCODE -ne 0) { throw 'Baseline configure failed' }
@@ -83,7 +83,7 @@ jobs:
           Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: 125A-Dystorator-v0.1.9-Windows-x64-DEVELOPMENT
+          name: 125A-Dystorator-v0.1.10-Windows-x64-DEVELOPMENT
           path: package/
           if-no-files-found: error
           retention-days: 7

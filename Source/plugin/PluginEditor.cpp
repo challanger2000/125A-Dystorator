@@ -5,7 +5,7 @@ namespace dyst
 {
 namespace
 {
-constexpr int editorWidth=1000,editorHeight=668;
+constexpr int editorWidth=1340,editorHeight=560;
 const juce::Colour black(0xff060708),edge(0xff626568),ivory(0xffeee9d9),muted(0xffada99f),redLight(0xffee301d);
 juce::Font font(float size,bool bold=false)
 {
@@ -41,10 +41,44 @@ void buttonBody(juce::Graphics& g,juce::Rectangle<float> r,bool on,bool over,boo
     g.setColour(juce::Colours::white.withAlpha(down?.03f:.13f));
     g.drawHorizontalLine(juce::roundToInt(r.getY()+2.f),r.getX()+3.f,r.getRight()-3.f);
 }
+juce::Image makeBackplate(const juce::Image& source)
+{
+    juce::Image image(juce::Image::RGB,editorWidth,editorHeight,true);juce::Graphics g(image);
+    g.fillAll(black);
+    auto panel=[&](juce::Rectangle<int> r)
+    {
+        g.drawImage(source,r.getX(),r.getY(),r.getWidth(),r.getHeight(),350,804,850,142);
+        g.setColour(black.withAlpha(.25f));g.fillRoundedRectangle(r.toFloat(),4.f);
+        g.setColour(edge.withAlpha(.65f));g.drawRoundedRectangle(r.toFloat().reduced(.5f),4.f,1.f);
+        g.setColour(juce::Colours::white.withAlpha(.15f));g.drawHorizontalLine(r.getY()+2,float(r.getX()+5),float(r.getRight()-5));
+        for(int x:{r.getX()+8,r.getRight()-20})for(int y:{r.getY()+8,r.getBottom()-20})
+            g.drawImage(source,x,y,12,12,75,465,40,40);
+    };
+    panel({12,22,84,480});panel({104,22,104,480});panel({216,22,142,480});
+    panel({1074,22,150,480});panel({1232,22,96,480});panel({12,514,1316,34});
+    // Preserve the photographed grille/snake proportions. The control face
+    // is taller to accommodate native controls and readable printed scales.
+    g.drawImage(source,366,22,700,205,0,0,1536,450);
+    g.drawImage(source,366,227,700,170,0,450,1536,270);
+    g.drawImage(source,366,397,700,32,0,720,1536,70);
+    panel({366,435,700,67});
+    return image;
+}
+
 }
 
 FaceplateLook::FaceplateLook()
 {
+    const void* data[]={dystart::Chickenhead0_png,dystart::Chickenhead1_png,dystart::Chickenhead2_png,dystart::Chickenhead3_png};
+    const int sizes[]={dystart::Chickenhead0_pngSize,dystart::Chickenhead1_pngSize,dystart::Chickenhead2_pngSize,dystart::Chickenhead3_pngSize};
+    for(int bank=0;bank<4;++bank)
+    {
+        const auto atlas=juce::ImageCache::getFromMemory(data[bank],sizes[bank]);
+        const int count=bank==3?25:32;
+        for(int k=0;k<count;++k)knobFrames[size_t(bank*32+k)]=atlas.getClippedImage({0,k*128,128,128});
+    }
+    jassert(hasRenderedKnobs());
+
     setColour(juce::Slider::textBoxTextColourId,ivory);
     setColour(juce::Slider::textBoxBackgroundColourId,juce::Colours::transparentBlack);
     setColour(juce::Slider::textBoxOutlineColourId,juce::Colours::transparentBlack);
@@ -66,8 +100,8 @@ void FaceplateLook::drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,
     const auto c=juce::Point<float>(x+w*.5f,y+h*.5f);
     const float outer=std::min(w,h)*.5f-6.f;
     if(outer<12.f)return;
-    const bool small=w<90,enabled=slider.isEnabled();
-    const float radius=outer*.81f,angle=lo+pos*(hi-lo);
+    const bool small=w<75,enabled=slider.isEnabled();
+
     const auto print=enabled?ivory:muted.withAlpha(.35f);
     g.setFont(font(small?8.f:9.f,true));
     for(int k=0;k<=10;++k)
@@ -89,35 +123,15 @@ void FaceplateLook::drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,
             g.drawText(value,juce::Rectangle<float>(22.f,11.f).withCentre(t),juce::Justification::centred,false);
         }
     }
-    const auto skirt=juce::Rectangle<float>(radius*1.78f,radius*1.78f).withCentre(c);
-    g.setColour(juce::Colours::black.withAlpha(.9f));g.fillEllipse(skirt.expanded(2.f).translated(0.f,2.f));
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff434546),skirt.getX(),skirt.getY(),
-                                          black,skirt.getRight(),skirt.getBottom(),false));
-    g.fillEllipse(skirt);g.setColour(edge.withAlpha(.6f));g.drawEllipse(skirt,.8f);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1d1e1e),c.x-radius*.5f,c.y-radius*.5f,
-                                          juce::Colour(0xff080909),c.x+radius*.5f,c.y+radius*.5f,false));
-    g.fillEllipse(skirt.reduced(2.f));
-    // Native chickenhead geometry: actual parameter position, no baked-in knobs.
-    juce::Path handle;handle.startNewSubPath(0.f,-radius);
-    handle.cubicTo(radius*.11f,-radius*.99f,radius*.20f,-radius*.66f,radius*.29f,-radius*.40f);
-    handle.cubicTo(radius*.58f,-radius*.08f,radius*.60f,radius*.30f,radius*.40f,radius*.59f);
-    handle.cubicTo(radius*.26f,radius*.76f,-radius*.26f,radius*.76f,-radius*.40f,radius*.59f);
-    handle.cubicTo(-radius*.60f,radius*.30f,-radius*.58f,-radius*.08f,-radius*.29f,-radius*.40f);
-    handle.cubicTo(-radius*.20f,-radius*.66f,-radius*.11f,-radius*.99f,0.f,-radius);
-    handle.closeSubPath();
-    const auto rotation=juce::AffineTransform::rotation(angle).translated(c.x,c.y);
-    auto shadow=handle;shadow.applyTransform(rotation.translated(1.3f,2.4f));
-    g.setColour(juce::Colours::black.withAlpha(.9f));g.fillPath(shadow);handle.applyTransform(rotation);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff484a49),c.x-radius,c.y-radius,
-                                          juce::Colour(0xff080909),c.x+radius*.5f,c.y+radius,false));
-    g.fillPath(handle);g.setColour(juce::Colour(0xff747570).withAlpha(enabled?.75f:.3f));
-    g.strokePath(handle,juce::PathStrokeType(.8f));
-    juce::Path inset;inset.startNewSubPath(-radius*.07f,-radius*.72f);
-    inset.lineTo(-radius*.32f,radius*.51f);inset.quadraticTo(0.f,radius*.67f,radius*.30f,radius*.48f);
-    inset.lineTo(radius*.04f,-radius*.75f);inset.closeSubPath();inset.applyTransform(rotation);
-    g.setColour(juce::Colours::black.withAlpha(.32f));g.fillPath(inset);
-    const auto a=c.getPointOnCircumference(radius*.27f,angle),b=c.getPointOnCircumference(radius*.90f,angle);
-    g.setColour(print);g.drawLine({a,b},small?1.6f:2.1f);
+    const int frame=juce::jlimit(0,120,juce::roundToInt(pos*120.f));
+    if(knobFrames[size_t(frame)].isValid())
+    {
+        juce::Graphics::ScopedSaveState save(g);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setOpacity(enabled?1.f:.35f);
+        const float side=outer*2.08f;
+        g.drawImage(knobFrames[size_t(frame)],juce::Rectangle<float>(side,side).withCentre(c),juce::RectanglePlacement::stretchToFit);
+    }
 }
 void FaceplateLook::drawButtonBackground(juce::Graphics& g,juce::Button& b,const juce::Colour&,bool over,bool down)
 {
@@ -152,25 +166,33 @@ juce::Font FaceplateLook::getComboBoxFont(juce::ComboBox&){return font(11.5f,tru
 juce::Font FaceplateLook::getPopupMenuFont(){return font(13.f);}
 juce::Slider::SliderLayout FaceplateLook::getSliderLayout(juce::Slider& slider)
 {
-    auto layout=juce::LookAndFeel_V4::getSliderLayout(slider);
-    // The bottom of a 270-degree dial has room for the editable readout.
-    // Compact utility knobs use that space instead of a second full row.
-    if(slider.getWidth()<90)layout.sliderBounds=slider.getLocalBounds().withTrimmedBottom(3);
-    return layout;
+    return juce::LookAndFeel_V4::getSliderLayout(slider);
+}
+juce::Label* FaceplateLook::createSliderTextBox(juce::Slider& slider)
+{
+    auto* label=juce::LookAndFeel_V4::createSliderTextBox(slider);
+    label->setColour(juce::Label::outlineColourId,juce::Colours::transparentBlack);
+    label->setColour(juce::Label::backgroundColourId,juce::Colours::transparentBlack);
+    label->setFont(font(11.f));
+    return label;
+}
+bool FaceplateLook::hasRenderedKnobs() const
+{
+    return std::all_of(knobFrames.begin(),knobFrames.end(),[](const juce::Image& im){return im.isValid() && im.getWidth()==128 && im.getHeight()==128 && im.getPixelAt(0,0).getAlpha()==0 && im.getPixelAt(64,64).getAlpha()>200;});
 }
 
 Editor::Editor(Processor& p):AudioProcessorEditor(p),processor(p)
 {
     setOpaque(true);setLookAndFeel(&look);
     const auto source=juce::ImageCache::getFromMemory(dystart::DystopiaChassis_jpg,dystart::DystopiaChassis_jpgSize);
-    jassert(source.isValid());chassis=source.rescaled(editorWidth,editorHeight,juce::Graphics::highResamplingQuality);
+    jassert(source.isValid());chassis=makeBackplate(source);
     addDial(ids::ampGain,"GAIN");addDial(ids::bass,"BASS");addDial(ids::mid,"MID");addDial(ids::treble,"TREBLE");
     addDial(ids::presence,"PRESENCE");addDial(ids::resonance,"RESONANCE");addDial(ids::master,"MASTER");addDial(ids::ampVolume,"LEVEL");
-    addDial(ids::inGain,"INPUT");addDial(ids::inGateThresh,"THRESH");addDial(ids::inGateRelease,"RELEASE");
+    addDial(ids::inGain,"GAIN");addDial(ids::inGateThresh,"THRESH");addDial(ids::inGateRelease,"RELEASE");
     addDial(ids::boostDrive,"DRIVE");addDial(ids::boostTone,"TONE");addDial(ids::boostAttack,"ATTACK");addDial(ids::boostLevel,"LEVEL");
-    addDial(ids::outGain,"OUTPUT");
+    addDial(ids::outGain,"LEVEL");
     addSwitch(ids::ampBright,"BRIGHT");addSwitch(ids::ampCrunch,"CRUNCH");addSwitch(ids::ampNoise,"TUBE NOISE");
-    addSwitch(ids::inGateOn,"GATE");addSwitch(ids::boostOn,"BOOST");addSwitch(ids::cabOn,"CABINET");
+    addSwitch(ids::inGateOn,"GATE");addSwitch(ids::boostOn,"DRIVE");addSwitch(ids::cabOn,"CABINET");
     addChoice(ids::tubeSet,{"Stock tubes","Tube set A","Tube set B","Tube set C","Tube set D","Tube set E"});
     addChoice(ids::boostModel,{"Precision Drive","TS9"});
     for(auto* b:{&clean,&blue,&red,&mono,&stereo,&emulation,&eco})
@@ -206,7 +228,7 @@ Editor::~Editor(){stopTimer();chooser.reset();tooltip.setLookAndFeel(nullptr);se
 void Editor::addDial(const char* id,const char* name)
 {
     auto d=std::make_unique<Dial>();d->label.setText(name,juce::dontSendNotification);labelStyle(d->label,ivory,11.5f);
-    d->slider.setComponentID(id);d->slider.setTitle(name);d->slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    d->slider.setLookAndFeel(&look);d->slider.setComponentID(id);d->slider.setTitle(name);d->slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     d->slider.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
     d->slider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,70,17);
     if(auto* param=processor.parameters.getParameter(id))
@@ -239,22 +261,25 @@ void Editor::selectChannel(int channel)
 }
 void Editor::resized()
 {
-    clean.setBounds(96,308,73,27);blue.setBounds(174,308,73,27);red.setBounds(252,308,73,27);
-    choices[0]->box.setBounds(386,308,182,27);
-    switches[0]->button.setBounds(653,308,89,27);switches[1]->button.setBounds(746,308,89,27);
-    switches[2]->button.setBounds(839,308,108,27);
-    for(int k=0;k<8;++k)placeDial(k,{72+k*110,344,104,121});
-    placeDial(8,{38,537,67,81});switches[3]->button.setBounds(191,518,100,23);
-    placeDial(9,{164,541,72,77});placeDial(10,{239,541,72,77});
-    switches[4]->button.setBounds(332,518,87,23);choices[1]->box.setBounds(428,518,157,23);
-    for(int k=0;k<4;++k)placeDial(11+k,{346+k*81,541,75,77});
-    switches[5]->button.setBounds(719,518,139,23);
-    irLabel.setBounds(718,546,141,19);load.setBounds(718,574,69,25);builtIn.setBounds(790,574,69,25);
-    errorLabel.setBounds(713,600,151,19);placeDial(15,{882,537,70,81});
-    mono.setBounds(95,637,82,24);stereo.setBounds(181,637,85,24);
-    emulation.setBounds(308,637,109,24);eco.setBounds(421,637,70,24);
-    quality.setBounds(532,637,136,24);qualityStatus.setBounds(684,634,269,29);
+    // Left-to-right signal flow: Input, Gate, Drive, Amp, Cabinet, Output.
+    placeDial(8,{15,105,78,115});
+    switches[3]->button.setBounds(113,46,86,26);
+    placeDial(9,{112,112,88,122});placeDial(10,{112,288,88,122});
+    switches[4]->button.setBounds(226,46,122,26);choices[1]->box.setBounds(226,84,122,27);
+    placeDial(11,{219,136,68,122});placeDial(12,{287,136,68,122});
+    placeDial(13,{219,290,68,122});placeDial(14,{287,290,68,122});
+    clean.setBounds(397,239,66,23);blue.setBounds(467,239,66,23);red.setBounds(537,239,66,23);
+    switches[0]->button.setBounds(743,239,86,23);switches[1]->button.setBounds(833,239,86,23);
+    switches[2]->button.setBounds(923,239,118,23);
+    for(int k=0;k<8;++k)placeDial(k,{382+k*84,272,81,120});
+    choices[0]->box.setBounds(448,452,180,27);qualityStatus.setBounds(643,447,401,36);
+    switches[5]->button.setBounds(1084,46,130,26);
+    irLabel.setBounds(1084,116,130,50);load.setBounds(1084,188,130,31);builtIn.setBounds(1084,231,130,31);
+    errorLabel.setBounds(1084,280,130,110);placeDial(15,{1238,105,84,115});
+    mono.setBounds(295,519,82,24);stereo.setBounds(381,519,85,24);
+    emulation.setBounds(514,519,109,24);eco.setBounds(627,519,70,24);quality.setBounds(752,519,156,24);
 }
+
 void Editor::meter(juce::Graphics& g,juce::Rectangle<int> r,float gain,const juce::String& name)
 {
     const float db=juce::Decibels::gainToDecibels(gain,-72.f);
@@ -278,12 +303,14 @@ void Editor::meter(juce::Graphics& g,juce::Rectangle<int> r,float gain,const juc
 void Editor::paint(juce::Graphics& g)
 {
     g.fillAll(black);if(chassis.isValid())g.drawImageAt(chassis,0,0);
-    g.setFont(font(10.f,true));g.setColour(muted);g.drawText("TUBE SET",329,310,54,23,juce::Justification::centred);
-    g.setColour(edge.withAlpha(.6f));g.drawLine(154.f,524.f,154.f,610.f,.7f);
-    g.drawLine(321.f,524.f,321.f,610.f,.7f);g.drawLine(704.f,524.f,704.f,610.f,.7f);g.drawLine(871.f,524.f,871.f,610.f,.7f);
-    meter(g,{117,544,10,65},inputLevel,"IN");meter(g,{961,544,10,65},outputLevel,"OUT");
-    g.setColour(muted);g.setFont(font(8.5f));g.drawText("v0.1.9",35,639,48,20,juce::Justification::centred);
+    g.setFont(font(13.f,true));g.setColour(ivory);
+    g.drawText("INPUT",18,44,72,25,juce::Justification::centred);
+    g.drawText("OUTPUT",1238,44,84,25,juce::Justification::centred);
+    g.setFont(font(10.f,true));g.setColour(muted);g.drawText("TUBE SET",384,452,60,27,juce::Justification::centred);
+    meter(g,{45,270,18,180},inputLevel,"IN");meter(g,{1270,270,18,180},outputLevel,"OUT");
+    g.setColour(muted);g.setFont(font(9.f));g.drawText("v0.1.10",31,520,65,21,juce::Justification::centredLeft);
 }
+
 void Editor::timerCallback()
 {
     const float oldIn=inputLevel,oldOut=outputLevel;
@@ -301,9 +328,9 @@ void Editor::timerCallback()
     else if(processor.isAmpIdle())status+=" - Idle";
     else if(applied>0 && processor.requestedStereo()&&!processor.stereoIsActive())status+=" - Mono bus";
     qualityStatus.setText(status,juce::dontSendNotification);qualityStatus.setColour(juce::Label::textColourId,processor.configurationFailed()?redLight:muted);
-    irLabel.setText(processor.irName(),juce::dontSendNotification);
+    irLabel.setText(processor.irName(),juce::dontSendNotification);irLabel.setTooltip(processor.irName());
     // Static illustration; invalidate only meter areas when their value changes.
-    if(inputLevel!=oldIn)repaint(103,540,38,73);if(outputLevel!=oldOut)repaint(947,540,38,73);
+    if(inputLevel!=oldIn)repaint(33,266,42,188);if(outputLevel!=oldOut)repaint(1258,266,42,188);
 }
 void Editor::selectIR()
 {
@@ -315,7 +342,7 @@ void Editor::selectIR()
             if(auto* self=safe.getComponent())if(f.getResult().existsAsFile())
             {
                 juce::String error;self->processor.loadIR(f.getResult(),error);
-                self->errorLabel.setText(error,juce::dontSendNotification);self->timerCallback();
+                self->errorLabel.setText(error,juce::dontSendNotification);self->errorLabel.setTooltip(error);self->timerCallback();
             }
         });
 }

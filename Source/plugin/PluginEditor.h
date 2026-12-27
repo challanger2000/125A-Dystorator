@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <vector>
+#include <array>
 
 namespace dyst
 {
@@ -17,6 +18,10 @@ public:
     juce::Font getComboBoxFont(juce::ComboBox&) override;
     juce::Font getPopupMenuFont() override;
     juce::Slider::SliderLayout getSliderLayout(juce::Slider&) override;
+    juce::Label* createSliderTextBox(juce::Slider&) override;
+    bool hasRenderedKnobs() const;
+private:
+    std::array<juce::Image,121> knobFrames;
 };
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {
