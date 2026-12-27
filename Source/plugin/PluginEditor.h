@@ -16,6 +16,7 @@ public:
     void drawComboBox(juce::Graphics&,int,int,bool,int,int,int,int,juce::ComboBox&) override;
     juce::Font getComboBoxFont(juce::ComboBox&) override;
     juce::Font getPopupMenuFont() override;
+    juce::Slider::SliderLayout getSliderLayout(juce::Slider&) override;
 };
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {

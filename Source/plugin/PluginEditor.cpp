@@ -67,11 +67,12 @@ void FaceplateLook::drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,
     const float outer=std::min(w,h)*.5f-6.f;
     if(outer<12.f)return;
     const bool small=w<90,enabled=slider.isEnabled();
-    const float radius=outer*.75f,angle=lo+pos*(hi-lo);
+    const float radius=outer*.81f,angle=lo+pos*(hi-lo);
     const auto print=enabled?ivory:muted.withAlpha(.35f);
     g.setFont(font(small?8.f:9.f,true));
     for(int k=0;k<=10;++k)
     {
+        if(small && (k==0 || k==10))continue;
         const float a=lo+(hi-lo)*(float(k)*.1f);
         const bool major=k%5==0;
         const auto p1=c.getPointOnCircumference(outer*.80f,a),p2=c.getPointOnCircumference(outer*.89f,a);
@@ -149,6 +150,14 @@ void FaceplateLook::drawComboBox(juce::Graphics& g,int w,int h,bool down,int,int
 }
 juce::Font FaceplateLook::getComboBoxFont(juce::ComboBox&){return font(11.5f,true);}
 juce::Font FaceplateLook::getPopupMenuFont(){return font(13.f);}
+juce::Slider::SliderLayout FaceplateLook::getSliderLayout(juce::Slider& slider)
+{
+    auto layout=juce::LookAndFeel_V4::getSliderLayout(slider);
+    // The bottom of a 270-degree dial has room for the editable readout.
+    // Compact utility knobs use that space instead of a second full row.
+    if(slider.getWidth()<90)layout.sliderBounds=slider.getLocalBounds().withTrimmedBottom(3);
+    return layout;
+}
 
 Editor::Editor(Processor& p):AudioProcessorEditor(p),processor(p)
 {
@@ -249,7 +258,7 @@ void Editor::resized()
 void Editor::meter(juce::Graphics& g,juce::Rectangle<int> r,float gain,const juce::String& name)
 {
     const float db=juce::Decibels::gainToDecibels(gain,-72.f);
-    auto body=r.removeFromTop(r.getHeight()-12).toFloat();
+    auto body=r.removeFromTop(r.getHeight()-20).toFloat();
     g.setColour(juce::Colours::black);g.fillRoundedRectangle(body.expanded(2.f),2.f);
     g.setColour(edge.withAlpha(.6f));g.drawRoundedRectangle(body.expanded(2.f),2.f,.7f);
     const float norm=juce::jlimit(0.f,1.f,(db+60.f)/60.f);
@@ -262,7 +271,9 @@ void Editor::meter(juce::Graphics& g,juce::Rectangle<int> r,float gain,const juc
         const auto colour=k>=13?redLight:(k>=10?juce::Colour(0xfff39a4a):juce::Colour(0xffd64b2c));
         g.setColour(on?colour:juce::Colour(0xff281614));g.fillRect(slot);
     }
-    g.setFont(font(8.f,true));g.setColour(muted);g.drawText(name,r,juce::Justification::centred,false);
+    const auto caption=juce::Rectangle<int>(34,10).withCentre({juce::roundToInt(body.getCentreX()),r.getY()+5});
+    g.setFont(font(7.5f,true));g.setColour(muted);g.drawText(name,caption,juce::Justification::centred,false);
+    g.setFont(font(8.f));g.drawText(db<=-72.f?"-inf":juce::String(db,1),caption.translated(0,10),juce::Justification::centred,false);
 }
 void Editor::paint(juce::Graphics& g)
 {
@@ -277,6 +288,7 @@ void Editor::timerCallback()
 {
     const float oldIn=inputLevel,oldOut=outputLevel;
     inputLevel=std::max(processor.takeInputPeak(),inputLevel*.83f);outputLevel=std::max(processor.takeOutputPeak(),outputLevel*.83f);
+    if(inputLevel<1e-4f)inputLevel=0.f;if(outputLevel<1e-4f)outputLevel=0.f;
     const int channel=juce::roundToInt(processor.parameters.getRawParameterValue(ids::channel)->load());
     clean.setToggleState(channel==0,juce::dontSendNotification);blue.setToggleState(channel==1,juce::dontSendNotification);red.setToggleState(channel==2,juce::dontSendNotification);
     mono.setToggleState(!processor.requestedStereo(),juce::dontSendNotification);stereo.setToggleState(processor.requestedStereo(),juce::dontSendNotification);
@@ -291,7 +303,7 @@ void Editor::timerCallback()
     qualityStatus.setText(status,juce::dontSendNotification);qualityStatus.setColour(juce::Label::textColourId,processor.configurationFailed()?redLight:muted);
     irLabel.setText(processor.irName(),juce::dontSendNotification);
     // Static illustration; invalidate only meter areas when their value changes.
-    if(inputLevel!=oldIn)repaint(113,540,18,73);if(outputLevel!=oldOut)repaint(957,540,18,73);
+    if(inputLevel!=oldIn)repaint(103,540,38,73);if(outputLevel!=oldOut)repaint(947,540,38,73);
 }
 void Editor::selectIR()
 {
