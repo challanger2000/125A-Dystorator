@@ -274,7 +274,7 @@ void Editor::resized()
     clean.setBounds(397,239,66,23);blue.setBounds(467,239,66,23);red.setBounds(537,239,66,23);
     switches[0]->button.setBounds(743,239,86,23);switches[1]->button.setBounds(833,239,86,23);
     switches[2]->button.setBounds(923,239,118,23);
-    for(int k=0;k<8;++k)placeDial(k,{382+k*84,272,81,120});
+    for(int k=0;k<8;++k)placeDial(k,{392+k*81,272,81,120});
     choices[0]->box.setBounds(448,452,180,27);qualityStatus.setBounds(643,447,401,36);
     switches[5]->button.setBounds(1084,46,130,26);
     irLabel.setBounds(1084,116,130,50);load.setBounds(1084,188,130,31);builtIn.setBounds(1084,231,130,31);
