@@ -236,7 +236,8 @@ int main(int argc,char** argv)
                   "GUI follows actual input gate drive amp cabinet output order");
             auto image=editor->createComponentSnapshot(editor->getLocalBounds());
             check(image.isValid() && image.getWidth()==1340 && image.getHeight()==560
-                  && image.getPixelAt(20,20)!=image.getPixelAt(400,130),"embedded amp artwork decoded and rendered");
+                  && image.getPixelAt(850,136).getRed()>80
+                  && image.getPixelAt(850,136).getRed()>image.getPixelAt(850,136).getGreen()+20,"embedded amp artwork decoded and rendered");
             auto dest=juce::File(juce::String(argv[1]));auto stream=dest.createOutputStream();
             juce::PNGImageFormat png;check(stream&&png.writeImageToStream(image,*stream),"finished native GUI screenshot saved");
         }

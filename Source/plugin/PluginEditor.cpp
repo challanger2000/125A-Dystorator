@@ -47,10 +47,12 @@ juce::Image makeBackplate(const juce::Image& source)
     g.fillAll(black);
     auto panel=[&](juce::Rectangle<int> r)
     {
+        g.setOpacity(1.f);
         g.drawImage(source,r.getX(),r.getY(),r.getWidth(),r.getHeight(),350,804,850,142);
         g.setColour(black.withAlpha(.25f));g.fillRoundedRectangle(r.toFloat(),4.f);
         g.setColour(edge.withAlpha(.65f));g.drawRoundedRectangle(r.toFloat().reduced(.5f),4.f,1.f);
         g.setColour(juce::Colours::white.withAlpha(.15f));g.drawHorizontalLine(r.getY()+2,float(r.getX()+5),float(r.getRight()-5));
+        g.setOpacity(1.f);
         for(int x:{r.getX()+8,r.getRight()-20})for(int y:{r.getY()+8,r.getBottom()-20})
             g.drawImage(source,x,y,12,12,75,465,40,40);
     };
@@ -58,6 +60,7 @@ juce::Image makeBackplate(const juce::Image& source)
     panel({1074,22,150,480});panel({1232,22,96,480});panel({12,514,1316,34});
     // Preserve the photographed grille/snake proportions. The control face
     // is taller to accommodate native controls and readable printed scales.
+    g.setOpacity(1.f);
     g.drawImage(source,366,22,700,205,0,0,1536,450);
     g.drawImage(source,366,227,700,170,0,450,1536,270);
     g.drawImage(source,366,397,700,32,0,720,1536,70);
