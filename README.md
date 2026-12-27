@@ -2,7 +2,7 @@
 
 Independent development of a compact, CPU-efficient 5150/6505-style amp simulator, based on the open-source component-level model from **Djenty Donkey 1.0.0** (SteveAsAConstant). Read [START-HERE.md](START-HERE.md) before development.
 
-## Development VST3 (0.1.10; Windows x64 only)
+## Development VST3 (0.1.11; Windows x64 only)
 
 A separate 125A plugin shell around the precision-first DSP: Clean/Blue/Red, original tone stack and power supply, Precision Drive/TS9, single-band gate, original built-in cabinet, WAV/AIFF IR loading with loudness matching, and host state/automation for 25 retained controls. Cabinet samples are embedded in project state. The MONO/STEREO buttons are persisted independent choices. Mono uses one amp, averaging stereo input and duplicating it to a stereo output; Stereo independently processes L and R on a stereo input/output layout, matching two mono amps. A mono-input layout always uses one amp. Select Draft 2x, Standard 4x (default) or Reference 8x (original rate policy) as the maximum oversampling factor; actual factor follows host sample rate. All three choices prepare a new configuration in the background and switch at constant host latency. 2x trades fidelity for CPU and is intended for work-in-progress listening. 1x was evaluated but rejected, and is not exposed or processed in the plugin. On literal zero input each nonlinear circuit sleeps independently after two seconds and a sufficiently quiet amp tail; the cabinet continues to run.
 
@@ -48,3 +48,7 @@ Original black/silver amp-head artwork with a large serpent and red tubes, nativ
 
 ### v0.1.10 — rendered controls and signal-flow layout
 121 original 3-D chickenhead renders replace the flat vector knobs. Fixed studio lighting for every rotation; embedded transparent frame banks are decoded once, then selected by the native slider position. Input/Gate/Drive are left of the amp, Cabinet/Output right of it. Window 1340 x 560. No DSP, parameters, latency or state-format changes. See [GUI-CONTROLS-20261227.md](docs/GUI-CONTROLS-20261227.md).
+
+
+### v0.1.11 — alternate Studio interface
+Warm-grey metal, matte black 3-D round controls, petrol accents and amber meters. Gain and Master have visual priority. The previous Dystopia view remains available through the appearance button. Both views are 1340 x 560 and follow the actual signal order. Appearance is a local GUI preference, outside project state; audio processing and all 25 host parameters are unchanged from v0.1.10. See [GUI-STUDIO-20261227.md](docs/GUI-STUDIO-20261227.md).

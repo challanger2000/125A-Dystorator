@@ -29,6 +29,7 @@ jobs:
           key: windows2022-juce804-${{ hashFiles('CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
             windows2022-juce804-${{ hashFiles('CMakeLists.txt') }}-
+            windows2022-juce804-
       - name: Configure pinned JUCE 8.0.4
         run: cmake -S . -B build -A x64 -DDYSTORATOR_VST3=ON -DDYSTORATOR_JUCE_REFERENCE=ON
       - name: Build Windows x64
@@ -48,7 +49,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Dystorator-GUI-Preview
-          path: package/GUI.png
+          path: package/GUI*.png
           if-no-files-found: ignore
           retention-days: 2
       - name: Experimental stereo worker deadline comparison
@@ -90,7 +91,7 @@ jobs:
           Get-ChildItem package -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path package).Path.Length+1))" } | Set-Content package\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: 125A-Dystorator-v0.1.10-Windows-x64-DEVELOPMENT
+          name: 125A-Dystorator-v0.1.11-Windows-x64-DEVELOPMENT
           path: package/
           if-no-files-found: error
           retention-days: 7

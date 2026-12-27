@@ -20,8 +20,11 @@ public:
     juce::Slider::SliderLayout getSliderLayout(juce::Slider&) override;
     juce::Label* createSliderTextBox(juce::Slider&) override;
     bool hasRenderedKnobs() const;
+    void setStudio(bool);
+    bool isStudio() const { return studio; }
 private:
-    std::array<juce::Image,121> knobFrames;
+    std::array<juce::Image,121> knobFrames, studioFrames;
+    bool studio=true;
 };
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -30,6 +33,8 @@ public:
     ~Editor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    void setStudioStyle(bool, bool savePreference=false);
+    bool isStudioStyle() const { return look.isStudio(); }
 private:
     using State=juce::AudioProcessorValueTreeState;
     struct Dial
@@ -50,7 +55,8 @@ private:
     };
     Processor& processor;
     FaceplateLook look;
-    juce::Image chassis;
+    juce::Image chassis, studioChassis;
+    juce::TextButton styleButton{"DYSTOPIA VIEW"};
     juce::TooltipWindow tooltip{this,600};
     std::vector<std::unique_ptr<Dial>> knobs;
     std::vector<std::unique_ptr<Toggle>> switches;
@@ -69,7 +75,7 @@ private:
     void timerCallback() override;
     void selectIR();
     void selectChannel(int);
-    static void meter(juce::Graphics&,juce::Rectangle<int>,float,const juce::String&);
+    void meter(juce::Graphics&,juce::Rectangle<int>,float,const juce::String&);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Editor)
 };
 }

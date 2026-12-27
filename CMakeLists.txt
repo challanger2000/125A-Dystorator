@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.1.10 LANGUAGES C CXX)
+project(DystoratorDSP VERSION 0.1.11 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -87,9 +87,13 @@ if(DYSTORATOR_VST3)
                 Source/plugin/Artwork/knobs/Chickenhead0.png
                 Source/plugin/Artwork/knobs/Chickenhead1.png
                 Source/plugin/Artwork/knobs/Chickenhead2.png
-                Source/plugin/Artwork/knobs/Chickenhead3.png)
+                Source/plugin/Artwork/knobs/Chickenhead3.png
+                Source/plugin/Artwork/studio/Studio0.png
+                Source/plugin/Artwork/studio/Studio1.png
+                Source/plugin/Artwork/studio/Studio2.png
+                Source/plugin/Artwork/studio/Studio3.png)
     juce_add_plugin(Dystorator
-        VERSION 0.1.10
+        VERSION 0.1.11
         COMPANY_NAME "125A"
         BUNDLE_ID com.challanger2000.dystorator
         PLUGIN_MANUFACTURER_CODE A125

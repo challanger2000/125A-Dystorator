@@ -1,15 +1,17 @@
-125A Dystorator v0.1.10 — WINDOWS X64 DEVELOPMENT TEST
+125A Dystorator v0.1.11 — WINDOWS X64 DEVELOPMENT TEST
 ====================================================
 NOT a release. Replace the complete earlier v0.1.x bundle; the 5150 VST3 ID is unchanged.
 
 Emulation preserves the original 5150 circuit. Eco additionally uses a local linear power-circuit model and at 4x/8x a half-rate power circuit. BLUE/RED additionally partition the six-tube preamp into three coupled groups (all original tubes remain).
-v0.1.10 refines the Dystopia interface: large black serpent, red tube grille, scratched black amp head, 121-frame rendered 3-D chickenhead controls and LED switches.
-The left-to-right layout follows INPUT / GATE / DRIVE / AMPLIFIER / CABINET / OUTPUT.
+v0.1.11 adds the alternate STUDIO interface: warm-grey metal front, black round 3-D controls, petrol selections, amber meters and larger Gain/Master.
+DYSTOPIA VIEW switches to the existing snake / red-tube amp interface; STUDIO VIEW switches back.
+Appearance is remembered locally on this computer when clicked, not in the DAW project and not as an audio parameter.
+Both views follow INPUT / GATE / DRIVE / AMPLIFIER / CABINET / OUTPUT and use the same controls.
 The window is fixed at 1340 x 560 pixels (host/Windows DPI scaling may enlarge it).
-The artwork is embedded; no external image folder, network connection or animation is required.
-All 25 host parameters and audio processing are unchanged from v0.1.9. Channel selection now uses CLEAN / BLUE / RED buttons.
-See GUI.png for the actual native interface. HOST-TEST.txt covers control bindings, layout, state, stereo and integration.
-CPU-COMPARE.txt and ECO-REDUCTION.txt compare both models bit-for-bit against v0.1.9.
+All artwork is embedded; no external image folder, network connection or animation is required.
+All 25 host parameters, audio processing, routing, latency and project-state format are unchanged from v0.1.10.
+GUI.png and GUI-Dystopia.png show the actual native interfaces. HOST-TEST.txt covers both views, all control bindings and integration.
+CPU-COMPARE.txt and ECO-REDUCTION.txt compare both models bit-for-bit against v0.1.9 (the same DSP as v0.1.10).
 
 1. Copy the complete "125A Dystorator.vst3" folder into
    C:\Program Files\Common Files\VST3

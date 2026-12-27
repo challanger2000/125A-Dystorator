@@ -162,7 +162,7 @@ int main(int argc,char** argv)
         {
             Processor skin;skin.prepareToPlay(fs,block);
             std::unique_ptr<juce::AudioProcessorEditor> editor(skin.createEditor());
-            check(editor!=nullptr&&editor->getWidth()==1340&&editor->getHeight()==560,"Dystopia GUI instantiated at compact fixed size");
+            check(editor!=nullptr&&editor->getWidth()==1340&&editor->getHeight()==560,"dual-view GUI instantiated at fixed size");
             // Save a native preview before interaction checks as well, so a
             // failed binding can be diagnosed visually in the CI artifact.
             {
@@ -171,7 +171,14 @@ int main(int argc,char** argv)
                 juce::PNGImageFormat png;check(stream&&png.writeImageToStream(preview,*stream),"default native GUI preview saved");
             }
             auto* renderedLook=dynamic_cast<dyst::FaceplateLook*>(&editor->getLookAndFeel());
-            check(renderedLook&&renderedLook->hasRenderedKnobs(),"all 121 rendered knob frames decoded with valid transparency");
+            check(renderedLook&&renderedLook->hasRenderedKnobs(),"all 242 knob frames decoded with valid transparency");
+            auto* dual=dynamic_cast<dyst::Editor*>(editor.get());
+            check(dual!=nullptr,"dual-view editor exposed");
+            juce::MemoryBlock appearanceBefore;skin.getStateInformation(appearanceBefore);
+            for(bool studio:{true,false})
+            {
+            dual->setStudioStyle(studio);
+            check(dual->isStudioStyle()==studio,"appearance switch applied without replacing editor");
             auto find=[&](const char* id){return editor->findChildWithID(id);};
             std::vector<juce::Component*> controls;
             const char* dialIds[]={ids::ampGain,ids::bass,ids::mid,ids::treble,ids::presence,ids::resonance,ids::master,ids::ampVolume,
@@ -189,7 +196,7 @@ int main(int argc,char** argv)
                 set(skin,id,original);
                 bindings &= std::abs(slider->getValue()-original)<.001;
             }
-            check(bindings&&controls.size()==16,"all 16 chickenhead controls retain bidirectional parameter bindings");
+            check(bindings&&controls.size()==16,"all 16 rotary controls retain bidirectional parameter bindings");
             const char* switchIds[]={ids::ampBright,ids::ampCrunch,ids::ampNoise,ids::inGateOn,ids::boostOn,ids::cabOn};
             bool toggleBindings=true;
             for(const auto* id:switchIds)
@@ -202,7 +209,7 @@ int main(int argc,char** argv)
                 set(skin,id,original?1.f:0.f);
                 toggleBindings &= button->getToggleState()==original;
             }
-            check(toggleBindings,"all six LED switches retain bidirectional parameter bindings");
+            check(toggleBindings,"all six switches retain bidirectional parameter bindings");
             bool choiceBindings=true;
             for(const auto* id:{ids::tubeSet,ids::boostModel})
             {
@@ -221,13 +228,13 @@ int main(int argc,char** argv)
                 channels &= skin.parameters.getRawParameterValue(ids::channel)->load()==float(channel++) && button->getToggleState();
             }
             check(channels&&channel==3,"CLEAN BLUE RED buttons select and indicate their host parameter");
-            for(const auto* id:{"modeMono","modeStereo","modelEmulation","modelEco","quality","loadIR","builtInCabinet"})
+            for(const auto* id:{"modeMono","modeStereo","modelEmulation","modelEco","quality","loadIR","builtInCabinet","appearance"})
                 if(auto* c=find(id))controls.push_back(c);
-            bool bounds=controls.size()==34,nonoverlap=true;
+            bool bounds=controls.size()==35,nonoverlap=true;
             for(auto* c:controls)bounds &= c->isVisible() && editor->getLocalBounds().contains(c->getBounds()) && !c->getBounds().isEmpty();
             for(size_t a=0;a<controls.size();++a)for(size_t b=a+1;b<controls.size();++b)
                 nonoverlap &= !controls[a]->getBounds().intersects(controls[b]->getBounds());
-            check(bounds&&nonoverlap,"all 34 interactive controls visible, inside panel and non-overlapping");
+            check(bounds&&nonoverlap,"all 35 interactive controls visible, inside panel and non-overlapping");
             check(find(ids::inGain)->getBounds().getRight()<find(ids::inGateThresh)->getX()
                   &&find(ids::inGateRelease)->getBounds().getRight()<find(ids::boostDrive)->getX()
                   &&find(ids::boostLevel)->getBounds().getRight()<find(ids::ampGain)->getX()
@@ -235,11 +242,21 @@ int main(int argc,char** argv)
                   &&find("builtInCabinet")->getBounds().getRight()<find(ids::outGain)->getX(),
                   "GUI follows actual input gate drive amp cabinet output order");
             auto image=editor->createComponentSnapshot(editor->getLocalBounds());
+            const auto paperPixel=image.getPixelAt(800,100);
             check(image.isValid() && image.getWidth()==1340 && image.getHeight()==560
-                  && image.getPixelAt(850,136).getRed()>80
-                  && image.getPixelAt(850,136).getRed()>image.getPixelAt(850,136).getGreen()+20,"embedded amp artwork decoded and rendered");
-            auto dest=juce::File(juce::String(argv[1]));auto stream=dest.createOutputStream();
+                  && (studio ? (paperPixel.getRed()>170 && paperPixel.getGreen()>170)
+                             : (image.getPixelAt(850,136).getRed()>80 && image.getPixelAt(850,136).getRed()>image.getPixelAt(850,136).getGreen()+20)),
+                  "selected studio frontplate or original amp artwork rendered");
+            auto dest=juce::File(juce::String(argv[1]));
+            if(!studio)dest=dest.getSiblingFile("GUI-Dystopia.png");
+            auto stream=dest.createOutputStream();
             juce::PNGImageFormat png;check(stream&&png.writeImageToStream(image,*stream),"finished native GUI screenshot saved");
+            }
+            // Return every parameter touched by the control tests to its initial value.
+            set(skin,ids::channel,2.f);
+            juce::MemoryBlock appearanceAfter;skin.getStateInformation(appearanceAfter);
+            check(appearanceBefore==appearanceAfter,"switching views and restoring controls leaves project state byte-identical");
+
         }
     }
     {
