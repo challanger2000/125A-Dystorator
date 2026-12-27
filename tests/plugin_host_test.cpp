@@ -163,6 +163,13 @@ int main(int argc,char** argv)
             Processor skin;skin.prepareToPlay(fs,block);
             std::unique_ptr<juce::AudioProcessorEditor> editor(skin.createEditor());
             check(editor!=nullptr&&editor->getWidth()==1000&&editor->getHeight()==668,"Dystopia GUI instantiated at compact fixed size");
+            // Save a native preview before interaction checks as well, so a
+            // failed binding can be diagnosed visually in the CI artifact.
+            {
+                auto preview=editor->createComponentSnapshot(editor->getLocalBounds());
+                auto dest=juce::File(juce::String(argv[1]));auto stream=dest.createOutputStream();
+                juce::PNGImageFormat png;check(stream&&png.writeImageToStream(preview,*stream),"default native GUI preview saved");
+            }
             auto find=[&](const char* id){return editor->findChildWithID(id);};
             std::vector<juce::Component*> controls;
             const char* dialIds[]={ids::ampGain,ids::bass,ids::mid,ids::treble,ids::presence,ids::resonance,ids::master,ids::ampVolume,

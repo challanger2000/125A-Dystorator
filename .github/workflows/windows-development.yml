@@ -36,6 +36,14 @@ jobs:
           if (!$exe) { throw 'Integration test executable missing' }
           & $exe.FullName "$pwd\package\GUI.png" | Tee-Object -FilePath package\HOST-TEST.txt
           if ($LASTEXITCODE -ne 0) { throw 'Integration test failed' }
+      - name: Preserve native GUI preview for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dystorator-GUI-Preview
+          path: package/GUI.png
+          if-no-files-found: ignore
+          retention-days: 2
       - name: Experimental stereo worker deadline comparison
         shell: pwsh
         run: |

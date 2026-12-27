@@ -83,8 +83,7 @@ void FaceplateLook::drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,
             if(slider.getMinimum()!=0.0 || slider.getMaximum()!=10.0)
             {
                 if(!major)continue;
-                value=juce::String(juce::roundToInt(slider.getMinimum()+
-                        (slider.getMaximum()-slider.getMinimum())*k*.1));
+                value=juce::String(juce::roundToInt(slider.proportionOfLengthToValue(k*.1)));
             }
             g.drawText(value,juce::Rectangle<float>(22.f,11.f).withCentre(t),juce::Justification::centred,false);
         }
