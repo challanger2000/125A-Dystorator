@@ -160,12 +160,70 @@ int main(int argc,char** argv)
            &&q.parameters.getRawParameterValue(ids::boostModel)->load()==1.f,"quality and automation state recall");
         if(argc>1)
         {
-            std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
-            check(editor!=nullptr&&editor->getWidth()==950&&editor->getHeight()==490,"custom GUI instantiated");
+            Processor skin;skin.prepareToPlay(fs,block);
+            std::unique_ptr<juce::AudioProcessorEditor> editor(skin.createEditor());
+            check(editor!=nullptr&&editor->getWidth()==1000&&editor->getHeight()==668,"Dystopia GUI instantiated at compact fixed size");
+            auto find=[&](const char* id){return editor->findChildWithID(id);};
+            std::vector<juce::Component*> controls;
+            const char* dialIds[]={ids::ampGain,ids::bass,ids::mid,ids::treble,ids::presence,ids::resonance,ids::master,ids::ampVolume,
+                                  ids::inGain,ids::inGateThresh,ids::inGateRelease,ids::boostDrive,ids::boostTone,ids::boostAttack,ids::boostLevel,ids::outGain};
+            bool bindings=true;
+            for(const auto* id:dialIds)
+            {
+                auto* slider=dynamic_cast<juce::Slider*>(find(id));
+                if(!slider){bindings=false;continue;}controls.push_back(slider);
+                auto* param=skin.parameters.getParameter(id);
+                const float original=skin.parameters.getRawParameterValue(id)->load();
+                slider->setValue(param->convertFrom0to1(.7f),juce::sendNotificationSync);
+                const float moved=skin.parameters.getRawParameterValue(id)->load();
+                bindings &= std::abs(moved-float(slider->getValue()))<.001f;
+                set(skin,id,original);
+                bindings &= std::abs(slider->getValue()-original)<.001;
+            }
+            check(bindings&&controls.size()==16,"all 16 chickenhead controls retain bidirectional parameter bindings");
+            const char* switchIds[]={ids::ampBright,ids::ampCrunch,ids::ampNoise,ids::inGateOn,ids::boostOn,ids::cabOn};
+            bool toggleBindings=true;
+            for(const auto* id:switchIds)
+            {
+                auto* button=dynamic_cast<juce::ToggleButton*>(find(id));
+                if(!button){toggleBindings=false;continue;}controls.push_back(button);
+                const bool original=skin.parameters.getRawParameterValue(id)->load()>.5f;
+                button->setToggleState(!original,juce::sendNotificationSync);
+                toggleBindings &= (skin.parameters.getRawParameterValue(id)->load()>.5f)==!original;
+                set(skin,id,original?1.f:0.f);
+                toggleBindings &= button->getToggleState()==original;
+            }
+            check(toggleBindings,"all six LED switches retain bidirectional parameter bindings");
+            bool choiceBindings=true;
+            for(const auto* id:{ids::tubeSet,ids::boostModel})
+            {
+                auto* combo=dynamic_cast<juce::ComboBox*>(find(id));
+                if(!combo){choiceBindings=false;continue;}controls.push_back(combo);
+                combo->setSelectedId(2,juce::sendNotificationSync);
+                choiceBindings &= skin.parameters.getRawParameterValue(id)->load()==1.f;
+                set(skin,id,0.f);choiceBindings &= combo->getSelectedId()==1;
+            }
+            check(choiceBindings,"tube and drive selectors retain bidirectional parameter bindings");
+            bool channels=true;int channel=0;
+            for(const auto* id:{"channelClean","channelBlue","channelRed"})
+            {
+                auto* button=dynamic_cast<juce::TextButton*>(find(id));
+                if(!button){channels=false;continue;}controls.push_back(button);button->onClick();
+                channels &= skin.parameters.getRawParameterValue(ids::channel)->load()==float(channel++) && button->getToggleState();
+            }
+            check(channels&&channel==3,"CLEAN BLUE RED buttons select and indicate their host parameter");
+            for(const auto* id:{"modeMono","modeStereo","modelEmulation","modelEco","quality","loadIR","builtInCabinet"})
+                if(auto* c=find(id))controls.push_back(c);
+            bool bounds=controls.size()==34,nonoverlap=true;
+            for(auto* c:controls)bounds &= c->isVisible() && editor->getLocalBounds().contains(c->getBounds()) && !c->getBounds().isEmpty();
+            for(size_t a=0;a<controls.size();++a)for(size_t b=a+1;b<controls.size();++b)
+                nonoverlap &= !controls[a]->getBounds().intersects(controls[b]->getBounds());
+            check(bounds&&nonoverlap,"all 34 interactive controls visible, inside panel and non-overlapping");
             auto image=editor->createComponentSnapshot(editor->getLocalBounds());
+            check(image.isValid() && image.getWidth()==1000 && image.getHeight()==668
+                  && image.getPixelAt(20,20)!=image.getPixelAt(400,130),"embedded amp artwork decoded and rendered");
             auto dest=juce::File(juce::String(argv[1]));auto stream=dest.createOutputStream();
-            juce::PNGImageFormat png;
-            check(stream&&png.writeImageToStream(image,*stream),"GUI screenshot saved");
+            juce::PNGImageFormat png;check(stream&&png.writeImageToStream(image,*stream),"finished native GUI screenshot saved");
         }
     }
     {

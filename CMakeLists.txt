@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DystoratorDSP VERSION 0.1.8 LANGUAGES C CXX)
+project(DystoratorDSP VERSION 0.1.9 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -80,8 +80,12 @@ if(DYSTORATOR_VST3)
         FetchContent_Declare(JUCE URL https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.4.zip DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
         FetchContent_MakeAvailable(JUCE)
     endif()
+    juce_add_binary_data(DystoratorArtwork
+        HEADER_NAME DystoratorArtwork.h
+        NAMESPACE dystart
+        SOURCES Source/plugin/Artwork/DystopiaChassis.jpg)
     juce_add_plugin(Dystorator
-        VERSION 0.1.8
+        VERSION 0.1.9
         COMPANY_NAME "125A"
         BUNDLE_ID com.challanger2000.dystorator
         PLUGIN_MANUFACTURER_CODE A125
@@ -99,7 +103,7 @@ if(DYSTORATOR_VST3)
     target_sources(Dystorator PRIVATE ${DYSTORATOR_PLUGIN_SOURCES})
     target_include_directories(Dystorator PRIVATE Source)
     target_compile_definitions(Dystorator PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-    target_link_libraries(Dystorator PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+    target_link_libraries(Dystorator PRIVATE DystoratorArtwork juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
     # Same tested floating-point policy as the native core.
     if(MSVC)
@@ -111,7 +115,7 @@ if(DYSTORATOR_VST3)
     target_sources(dystorator_host_test PRIVATE tests/plugin_host_test.cpp ${DYSTORATOR_PLUGIN_SOURCES})
     target_include_directories(dystorator_host_test PRIVATE Source)
     target_compile_definitions(dystorator_host_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-    target_link_libraries(dystorator_host_test PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp juce::juce_recommended_config_flags)
+    target_link_libraries(dystorator_host_test PRIVATE DystoratorArtwork juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp juce::juce_recommended_config_flags)
     if(MSVC)
         target_compile_options(dystorator_host_test PRIVATE ${DYSTORATOR_MSVC_FP})
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
